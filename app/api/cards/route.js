@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readRole } from '@/lib/auth';
-import { listAll, addMany, removeCard } from '@/lib/db';
+import { listAll, addMany, removeCard, removeMany, norm } from '@/lib/db';
 
 const deny = (status, error) => NextResponse.json({ error }, { status });
 
@@ -27,10 +27,20 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   if (readRole() !== 'admin') return deny(403, 'Solo administradores');
-  const { name, all } = await req.json().catch(() => ({}));
-  if (!name) return deny(400, 'Falta el nombre');
+  const { id, ids, name, all } = await req.json().catch(() => ({}));
+  if (Array.isArray(ids)) {
+    if (!ids.length) return deny(400, 'No hay cartas seleccionadas');
+    if (ids.length > 5000) return deny(400, 'Máximo 5000 cartas por eliminación');
+    try {
+      return NextResponse.json({ result: await removeMany(ids) });
+    } catch (e) {
+      return deny(500, 'Error de base de datos: ' + e.message);
+    }
+  }
+  const key = id || (name ? norm(name) : '');
+  if (!key) return deny(400, 'Falta la carta a eliminar');
   try {
-    const r = await removeCard(name, !!all);
+    const r = await removeCard(key, !!all);
     if (!r) return deny(404, 'La carta no existe');
     return NextResponse.json({ result: r });
   } catch (e) {

@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 
 const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const PAGE = 200;
+const label = (v) => (v ? String(v).replace(/_/g, ' ') : '');
+const money = (c) => (c.price ? `${c.price}${c.currency ? ' ' + c.currency : ''}` : '');
+const hasDetail = (c) =>
+  !!(c.setName || c.scryfallId || c.manaboxId || c.misprint || c.altered || c.signed || c.proxy || c.added);
 
 async function api(path, method = 'GET', body) {
   const res = await fetch(path, {
@@ -60,6 +64,8 @@ export default function Home() {
   const [query, setQuery] = useState('');
   const [boxFilter, setBoxFilter] = useState('');
   const [limit, setLimit] = useState(PAGE);
+  const [open, setOpen] = useState({});
+  const [selected, setSelected] = useState({});
 
   const [newName, setNewName] = useState('');
   const [newQty, setNewQty] = useState(1);
@@ -78,6 +84,12 @@ export default function Home() {
     if (r.ok) {
       setCards(r.data.cards); setBoxes(r.data.boxes);
       setTarget(r.data.target); setBoxSize(r.data.boxSize);
+      setSelected((prev) => {
+        const ids = new Set(r.data.cards.map((c) => c.id));
+        const next = {};
+        for (const k of Object.keys(prev)) if (ids.has(k)) next[k] = true;
+        return next;
+      });
     }
   }, []);
 
@@ -89,19 +101,33 @@ export default function Home() {
     })();
   }, [load]);
 
-  const byName = useMemo(() => new Map(cards.map((c) => [norm(c.name), c])), [cards]);
+  // nombre -> { caja, copias totales } (una carta puede tener varias impresiones)
+  const byName = useMemo(() => {
+    const m = new Map();
+    for (const c of cards) {
+      const k = norm(c.name);
+      const cur = m.get(k);
+      if (cur) cur.qty += c.qty;
+      else m.set(k, { box: c.box, qty: c.qty });
+    }
+    return m;
+  }, [cards]);
   const existing = newName.trim() ? byName.get(norm(newName)) : null;
 
   const filtered = useMemo(() => {
     const q = norm(query);
-    return cards.filter((c) => (!q || norm(c.name).includes(q)) && (!boxFilter || c.box === boxFilter));
+    return cards.filter(
+      (c) =>
+        (!q || [c.name, c.set, c.setName].some((v) => v && norm(String(v)).includes(q))) &&
+        (!boxFilter || c.box === boxFilter)
+    );
   }, [cards, query, boxFilter]);
 
   const totalCopies = useMemo(() => cards.reduce((a, c) => a + c.qty, 0), [cards]);
 
   async function logout() {
     await api('/api/logout', 'POST');
-    setRole(null); setCards([]); setBoxes([]);
+    setRole(null); setCards([]); setBoxes([]); setSelected({});
   }
 
   async function addCard(e) {
@@ -113,7 +139,7 @@ export default function Home() {
     if (!r.ok) { setAddMsg({ type: 'bad', text: r.data.error || 'Error al agregar' }); return; }
     const x = r.data.result;
     setAddMsg(x.repeated
-      ? { type: 'warn', text: `"${x.name}" ya existía: se agregó en la caja ${x.box} (ahora ${x.total} copias).` }
+      ? { type: 'warn', text: `"${x.name}" ya existía: se agregó en la caja ${x.box}.` }
       : { type: 'ok', text: `"${x.name}" agregada a la caja ${x.box}.` });
     setNewName(''); setNewQty(1);
     await load();
@@ -121,11 +147,39 @@ export default function Home() {
 
   async function remove(card, all) {
     const text = all
-      ? `¿Eliminar todas las copias de "${card.name}" (${card.qty}) de la caja ${card.box}?`
-      : `¿Quitar 1 copia de "${card.name}" de la caja ${card.box}?`;
+      ? `¿Eliminar todas las copias de "${card.name}"${card.set ? ' (' + card.set + ')' : ''} (${card.qty}) de la caja ${card.box}?`
+      : `¿Quitar 1 copia de "${card.name}"${card.set ? ' (' + card.set + ')' : ''} de la caja ${card.box}?`;
     if (!confirm(text)) return;
-    const r = await api('/api/cards', 'DELETE', { name: card.name, all });
+    const r = await api('/api/cards', 'DELETE', { id: card.id, all });
     if (!r.ok) alert(r.data.error || 'Error al eliminar');
+    await load();
+  }
+
+  const selectedIds = Object.keys(selected);
+  const allSelected = filtered.length > 0 && filtered.every((c) => selected[c.id]);
+
+  function toggleAll() {
+    if (allSelected) {
+      const next = { ...selected };
+      for (const c of filtered) delete next[c.id];
+      setSelected(next);
+    } else {
+      const next = { ...selected };
+      for (const c of filtered) next[c.id] = true;
+      setSelected(next);
+    }
+  }
+
+  async function bulkDelete() {
+    if (!selectedIds.length) return;
+    const copies = cards.filter((c) => selected[c.id]).reduce((a, c) => a + c.qty, 0);
+    const n = selectedIds.length;
+    if (!confirm(`¿Eliminar ${n} ${n === 1 ? 'carta' : 'cartas'} (${copies} ${copies === 1 ? 'copia' : 'copias'} en total) del inventario? Esta acción no se puede deshacer.`)) return;
+    setBusy(true);
+    const r = await api('/api/cards', 'DELETE', { ids: selectedIds });
+    setBusy(false);
+    if (!r.ok) alert(r.data.error || 'Error al eliminar');
+    else setSelected({});
     await load();
   }
 
@@ -184,7 +238,7 @@ export default function Home() {
           <div className="panel">
             <h2>Importar cartas</h2>
             <p className="small" style={{ marginTop: 0 }}>
-              JSON (lista de nombres u objetos con name/quantity), CSV (columna name y opcional quantity) o texto plano (una carta por línea, opcional "3x Nombre").
+              JSON (lista de nombres u objetos), CSV (exportación de ManaBox o columnas name/quantity) o texto plano (una carta por línea: "1 Nombre (SET) 123", "3x Nombre" o solo el nombre). Los datos extra (set, número, foil, etc.) se guardan si vienen y se omiten si no.
             </p>
             <div className="row" style={{ marginBottom: 10 }}>
               <div className="grow"><input type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" onChange={onFile} /></div>
@@ -218,7 +272,7 @@ export default function Home() {
           <span><b>{boxes.length}</b> cajas</span>
         </div>
         <div className="row" style={{ marginBottom: 12 }}>
-          <div className="grow"><input placeholder="Buscar carta…" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} /></div>
+          <div className="grow"><input placeholder="Buscar por carta o set…" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} /></div>
           <div style={{ width: 200 }}>
             <select value={boxFilter} onChange={(e) => { setBoxFilter(e.target.value); setLimit(PAGE); }}>
               <option value="">Todas las cajas</option>
@@ -230,26 +284,76 @@ export default function Home() {
         {filtered.length === 0 ? (
           <div className="empty">{cards.length === 0 ? 'Aún no hay cartas.' : 'Ninguna carta coincide con la búsqueda.'}</div>
         ) : (
+          <>
+          {isAdmin && selectedIds.length > 0 && (
+            <div className="bulkbar">
+              <span><b>{selectedIds.length}</b> {selectedIds.length === 1 ? 'seleccionada' : 'seleccionadas'}</span>
+              <button className="danger" disabled={busy} onClick={bulkDelete}>Eliminar seleccionadas</button>
+              <button className="ghost small-btn" onClick={() => setSelected({})}>Deseleccionar</button>
+            </div>
+          )}
           <div style={{ overflowX: 'auto' }}>
-            <table>
-              <thead><tr><th>Carta</th><th>Caja</th><th>Copias</th>{isAdmin && <th></th>}</tr></thead>
+            <table className="cards">
+              <thead>
+                <tr>
+                  {isAdmin && <th className="chk"><input type="checkbox" title="Seleccionar todas las que se ven con el filtro actual" checked={allSelected} onChange={toggleAll} /></th>}
+                  <th>Carta</th><th>Caja</th><th>Copias</th><th>Set</th><th>N°</th><th>Foil</th>
+                  <th>Rareza</th><th>Estado</th><th>Idioma</th><th>Precio</th>{isAdmin && <th></th>}
+                </tr>
+              </thead>
               <tbody>
                 {filtered.slice(0, limit).map((c) => (
-                  <tr key={norm(c.name)}>
-                    <td>{c.name}</td>
-                    <td className="box">{c.box}</td>
-                    <td>{c.qty}</td>
-                    {isAdmin && (
-                      <td className="act">
-                        {c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
-                        <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>
+                  <Fragment key={c.id}>
+                    <tr className={selected[c.id] ? 'sel' : ''}>
+                      {isAdmin && (
+                        <td className="chk">
+                          <input type="checkbox" checked={!!selected[c.id]} onChange={() => setSelected({ ...selected, [c.id]: !selected[c.id] })} />
+                        </td>
+                      )}
+                      <td>
+                        {c.name}
+                        {hasDetail(c) && (
+                          <button className="link" title="Más datos" onClick={() => setOpen({ ...open, [c.id]: !open[c.id] })}>
+                            {open[c.id] ? '▾' : '▸'}
+                          </button>
+                        )}
                       </td>
+                      <td className="box">{c.box}</td>
+                      <td>{c.qty}</td>
+                      <td className="nw" title={c.setName || ''}>{c.set || ''}</td>
+                      <td className="nw">{c.number || ''}</td>
+                      <td>{c.foil ? <span className="tag">{c.foil}</span> : ''}</td>
+                      <td className="cap">{c.rarity || ''}</td>
+                      <td className="cap nw">{label(c.condition)}</td>
+                      <td className="up">{c.language || ''}</td>
+                      <td className="nw">{money(c)}</td>
+                      {isAdmin && (
+                        <td className="act">
+                          {c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
+                          <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>
+                        </td>
+                      )}
+                    </tr>
+                    {open[c.id] && (
+                      <tr className="detail">
+                        <td colSpan={isAdmin ? 12 : 10}>
+                          {c.setName && <span>Set: <b>{c.setName}</b></span>}
+                          {c.added && <span>Agregada: <b>{c.added}</b></span>}
+                          {c.manaboxId && <span>ManaBox ID: <b>{c.manaboxId}</b></span>}
+                          {c.scryfallId && <span>Scryfall ID: <b>{c.scryfallId}</b></span>}
+                          {c.misprint && <span className="tag">misprint</span>}
+                          {c.altered && <span className="tag">alterada</span>}
+                          {c.signed && <span className="tag">firmada</span>}
+                          {c.proxy && <span className="tag">proxy</span>}
+                        </td>
+                      </tr>
                     )}
-                  </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
+          </>
         )}
         {filtered.length > limit && (
           <div style={{ marginTop: 12 }}>

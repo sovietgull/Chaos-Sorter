@@ -32,3 +32,15 @@ td.box { font-family: ui-monospace, monospace; color: var(--accent2); white-spac
 td.act { text-align: right; white-space: nowrap; } td.act button { margin-left: 6px; }
 .empty { color: var(--muted); text-align: center; padding: 24px 0; }
 .small { font-size: .8rem; color: var(--muted); }
+table.cards { min-width: 900px; }
+td.nw { white-space: nowrap; } td.cap { text-transform: capitalize; } td.up { text-transform: uppercase; }
+.tag { display: inline-block; font-size: .72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); text-transform: capitalize; margin-right: 6px; }
+button.link { background: none; border: 0; color: var(--muted); padding: 0 6px; margin-left: 4px; font-size: .9rem; }
+tr.detail td { background: #151823; font-size: .85rem; color: var(--muted); word-break: break-all; }
+tr.detail span { margin-right: 14px; } tr.detail b { color: var(--text); font-weight: 500; }
+input[type="checkbox"] { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; }
+th.chk, td.chk { width: 34px; padding-right: 0; }
+tr.sel td { background: #20223a; }
+.bulkbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--bad); border-radius: 8px; font-size: .9rem; }
+.bulkbar .danger { padding: 7px 14px; font-size: .85rem; }
+button.small-btn { padding: 6px 12px; font-size: .85rem; }
