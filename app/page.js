@@ -1,5 +1,6 @@
 'use client';
 
+import { parseImport } from '@/lib/parse';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 
 const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -74,7 +75,6 @@ export default function Home() {
   const [selected, setSelected] = useState({});
 
   const [newName, setNewName] = useState('');
-  const [newQty, setNewQty] = useState(1);
   const [addMsg, setAddMsg] = useState(null);
 
   const [importText, setImportText] = useState('');
@@ -118,7 +118,12 @@ export default function Home() {
     }
     return m;
   }, [cards]);
-  const existing = newName.trim() ? byName.get(norm(newName)) : null;
+  // Lo escrito en "Agregar carta" se lee con el mismo formato del texto plano
+  const parsed = useMemo(() => {
+    if (!newName.trim()) return null;
+    try { return parseImport(newName, 'txt').items[0] || null; } catch { return null; }
+  }, [newName]);
+  const existing = parsed ? byName.get(norm(parsed.name)) : null;
 
   const filtered = useMemo(() => {
     const q = norm(query);
@@ -139,15 +144,16 @@ export default function Home() {
   async function addCard(e) {
     e.preventDefault();
     if (!newName.trim()) return;
+    const n = parsed?.qty || 1;
     setBusy(true); setAddMsg(null);
-    const r = await api('/api/cards', 'POST', { name: newName, qty: newQty });
+    const r = await api('/api/cards', 'POST', { text: newName });
     setBusy(false);
     if (!r.ok) { setAddMsg({ type: 'bad', text: r.data.error || 'Error al agregar' }); return; }
     const x = r.data.result;
     setAddMsg(x.repeated
-      ? { type: 'warn', text: `"${x.name}" ya existía: se agregó en la caja ${x.box}.` }
-      : { type: 'ok', text: `"${x.name}" agregada a la caja ${x.box}.` });
-    setNewName(''); setNewQty(1);
+      ? { type: 'warn', text: `"${x.name}" ya existía: se agregó ${n} ${n === 1 ? 'copia' : 'copias'} en la caja ${x.box}.` }
+      : { type: 'ok', text: `"${x.name}" agregada a la caja ${x.box}${n > 1 ? ` (${n} copias)` : ''}.` });
+    setNewName('');
     await load();
   }
 
@@ -231,13 +237,18 @@ export default function Home() {
           <div className="panel">
             <h2>Agregar carta</h2>
             <form className="row" onSubmit={addCard}>
-              <div className="grow"><input placeholder="Nombre de la carta" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
-              <div style={{ width: 90 }}><input type="number" min="1" title="Copias" value={newQty} onChange={(e) => setNewQty(e.target.value)} /></div>
-              <button disabled={busy || !newName.trim()}>Agregar</button>
+              <div className="grow"><input placeholder="2 Cyclonic Rift (RVR) 40 *F*" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+              <button disabled={busy || !parsed}>Agregar</button>
             </form>
-            {newName.trim() && (existing
+            {parsed && (existing
               ? <div className="hint warn">⚠ Ya existe en la caja <b>{existing.box}</b> ({existing.qty} {existing.qty === 1 ? 'copia' : 'copias'}). Se agregará ahí.</div>
               : target && <div className="hint">Carta nueva → caja <b>{target.code}</b> ({target.count}/{boxSize}{target.count === 0 ? ', caja nueva' : ''}).</div>)}
+            {parsed && (parsed.qty > 1 || parsed.set || parsed.number || parsed.foil) && (
+              <div className="hint">
+                Se agregará: {parsed.qty} × <b>{parsed.name}</b>
+                {parsed.set ? ` · ${parsed.set}` : ''}{parsed.number ? ` ${parsed.number}` : ''}{parsed.foil ? ` · ${parsed.foil}` : ''}
+              </div>
+            )}
             {addMsg && <div className={`msg ${addMsg.type}`}>{addMsg.text}</div>}
           </div>
 
