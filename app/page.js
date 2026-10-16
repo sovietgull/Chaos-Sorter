@@ -1,0 +1,262 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+const PAGE = 200;
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = {};
+  try { data = await res.json(); } catch {}
+  return { ok: res.ok, status: res.status, data };
+}
+
+function Login({ onLogin }) {
+  const [user, setUser] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e, guest = false) {
+    e?.preventDefault();
+    setBusy(true); setError('');
+    const r = await api('/api/login', 'POST', guest ? { guest: true } : { user, password });
+    setBusy(false);
+    if (r.ok) onLogin(r.data.role);
+    else setError(r.data.error || 'No se pudo iniciar sesión');
+  }
+
+  return (
+    <div className="wrap">
+      <div className="panel login">
+        <h1>Caos Sorter</h1>
+        <p className="small">Inventario de cartas por cajas</p>
+        <form onSubmit={submit}>
+          <input placeholder="Usuario" autoComplete="username" value={user} onChange={(e) => setUser(e.target.value)} />
+          <input type="password" placeholder="Contraseña" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button disabled={busy || !user || !password}>Entrar como administrador</button>
+        </form>
+        <div className="sep">— o —</div>
+        <button className="ghost" style={{ width: '100%' }} disabled={busy} onClick={() => submit(null, true)}>
+          Entrar como invitado (solo lectura)
+        </button>
+        {error && <div className="msg bad">{error}</div>}
+      </div>
+    </div>
+  );
+}
+
+export default function Home() {
+  const [role, setRole] = useState(undefined); // undefined = cargando, null = sin sesión
+  const [cards, setCards] = useState([]);
+  const [boxes, setBoxes] = useState([]);
+  const [target, setTarget] = useState(null);
+  const [boxSize, setBoxSize] = useState(50);
+  const [query, setQuery] = useState('');
+  const [boxFilter, setBoxFilter] = useState('');
+  const [limit, setLimit] = useState(PAGE);
+
+  const [newName, setNewName] = useState('');
+  const [newQty, setNewQty] = useState(1);
+  const [addMsg, setAddMsg] = useState(null);
+
+  const [importText, setImportText] = useState('');
+  const [importFormat, setImportFormat] = useState('auto');
+  const [filename, setFilename] = useState('');
+  const [importMsg, setImportMsg] = useState(null);
+  const [repeatedList, setRepeatedList] = useState([]);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const r = await api('/api/cards');
+    if (r.status === 401) { setRole(null); return; }
+    if (r.ok) {
+      setCards(r.data.cards); setBoxes(r.data.boxes);
+      setTarget(r.data.target); setBoxSize(r.data.boxSize);
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      const r = await api('/api/session');
+      setRole(r.data.role || null);
+      if (r.data.role) await load();
+    })();
+  }, [load]);
+
+  const byName = useMemo(() => new Map(cards.map((c) => [norm(c.name), c])), [cards]);
+  const existing = newName.trim() ? byName.get(norm(newName)) : null;
+
+  const filtered = useMemo(() => {
+    const q = norm(query);
+    return cards.filter((c) => (!q || norm(c.name).includes(q)) && (!boxFilter || c.box === boxFilter));
+  }, [cards, query, boxFilter]);
+
+  const totalCopies = useMemo(() => cards.reduce((a, c) => a + c.qty, 0), [cards]);
+
+  async function logout() {
+    await api('/api/logout', 'POST');
+    setRole(null); setCards([]); setBoxes([]);
+  }
+
+  async function addCard(e) {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setBusy(true); setAddMsg(null);
+    const r = await api('/api/cards', 'POST', { name: newName, qty: newQty });
+    setBusy(false);
+    if (!r.ok) { setAddMsg({ type: 'bad', text: r.data.error || 'Error al agregar' }); return; }
+    const x = r.data.result;
+    setAddMsg(x.repeated
+      ? { type: 'warn', text: `"${x.name}" ya existía: se agregó en la caja ${x.box} (ahora ${x.total} copias).` }
+      : { type: 'ok', text: `"${x.name}" agregada a la caja ${x.box}.` });
+    setNewName(''); setNewQty(1);
+    await load();
+  }
+
+  async function remove(card, all) {
+    const text = all
+      ? `¿Eliminar todas las copias de "${card.name}" (${card.qty}) de la caja ${card.box}?`
+      : `¿Quitar 1 copia de "${card.name}" de la caja ${card.box}?`;
+    if (!confirm(text)) return;
+    const r = await api('/api/cards', 'DELETE', { name: card.name, all });
+    if (!r.ok) alert(r.data.error || 'Error al eliminar');
+    await load();
+  }
+
+  async function onFile(e) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFilename(f.name);
+    setImportText(await f.text());
+  }
+
+  async function doImport() {
+    setBusy(true); setImportMsg(null); setRepeatedList([]);
+    const r = await api('/api/import', 'POST', { content: importText, format: importFormat, filename });
+    setBusy(false);
+    if (!r.ok) { setImportMsg({ type: 'bad', text: r.data.error || 'Error al importar' }); return; }
+    const d = r.data;
+    setImportMsg({
+      type: 'ok',
+      text: `Importación (${d.format.toUpperCase()}): ${d.processed} filas procesadas · ${d.created} cartas nuevas · ${d.repeated} repetidas agregadas a su caja.`,
+    });
+    setRepeatedList(d.repeatedList || []);
+    setImportText(''); setFilename('');
+    await load();
+  }
+
+  if (role === undefined) return <div className="wrap"><p className="small">Cargando…</p></div>;
+  if (!role) return <Login onLogin={async (r) => { setRole(r); await load(); }} />;
+
+  const isAdmin = role === 'admin';
+
+  return (
+    <div className="wrap">
+      <header className="top">
+        <div>
+          <h1>Caos Sorter</h1>
+          <span className={`badge ${isAdmin ? 'admin' : ''}`}>{isAdmin ? 'Administrador' : 'Invitado · solo lectura'}</span>
+        </div>
+        <button className="ghost" onClick={logout}>Salir</button>
+      </header>
+
+      {isAdmin && (
+        <>
+          <div className="panel">
+            <h2>Agregar carta</h2>
+            <form className="row" onSubmit={addCard}>
+              <div className="grow"><input placeholder="Nombre de la carta" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+              <div style={{ width: 90 }}><input type="number" min="1" title="Copias" value={newQty} onChange={(e) => setNewQty(e.target.value)} /></div>
+              <button disabled={busy || !newName.trim()}>Agregar</button>
+            </form>
+            {newName.trim() && (existing
+              ? <div className="hint warn">⚠ Ya existe en la caja <b>{existing.box}</b> ({existing.qty} {existing.qty === 1 ? 'copia' : 'copias'}). Se agregará ahí.</div>
+              : target && <div className="hint">Carta nueva → caja <b>{target.code}</b> ({target.count}/{boxSize}{target.count === 0 ? ', caja nueva' : ''}).</div>)}
+            {addMsg && <div className={`msg ${addMsg.type}`}>{addMsg.text}</div>}
+          </div>
+
+          <div className="panel">
+            <h2>Importar cartas</h2>
+            <p className="small" style={{ marginTop: 0 }}>
+              JSON (lista de nombres u objetos con name/quantity), CSV (columna name y opcional quantity) o texto plano (una carta por línea, opcional "3x Nombre").
+            </p>
+            <div className="row" style={{ marginBottom: 10 }}>
+              <div className="grow"><input type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" onChange={onFile} /></div>
+              <div style={{ width: 160 }}>
+                <select value={importFormat} onChange={(e) => setImportFormat(e.target.value)}>
+                  <option value="auto">Formato: automático</option>
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
+                  <option value="txt">Texto plano</option>
+                </select>
+              </div>
+            </div>
+            <textarea placeholder="…o pega aquí el contenido" value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); }} />
+            <div style={{ marginTop: 10 }}><button disabled={busy || !importText.trim()} onClick={doImport}>Importar</button></div>
+            {importMsg && <div className={`msg ${importMsg.type}`}>{importMsg.text}</div>}
+            {repeatedList.length > 0 && (
+              <details style={{ marginTop: 8 }}>
+                <summary className="small">Ver repetidas y su caja</summary>
+                <div className="small">{repeatedList.map((r, i) => <div key={i}>{r.name} → {r.box}</div>)}</div>
+              </details>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="panel">
+        <h2>Inventario</h2>
+        <div className="stats">
+          <span><b>{cards.length}</b> cartas distintas</span>
+          <span><b>{totalCopies}</b> copias</span>
+          <span><b>{boxes.length}</b> cajas</span>
+        </div>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <div className="grow"><input placeholder="Buscar carta…" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} /></div>
+          <div style={{ width: 200 }}>
+            <select value={boxFilter} onChange={(e) => { setBoxFilter(e.target.value); setLimit(PAGE); }}>
+              <option value="">Todas las cajas</option>
+              {boxes.filter((b) => b.count > 0).map((b) => <option key={b.code} value={b.code}>{b.code} ({b.count})</option>)}
+            </select>
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="empty">{cards.length === 0 ? 'Aún no hay cartas.' : 'Ninguna carta coincide con la búsqueda.'}</div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table>
+              <thead><tr><th>Carta</th><th>Caja</th><th>Copias</th>{isAdmin && <th></th>}</tr></thead>
+              <tbody>
+                {filtered.slice(0, limit).map((c) => (
+                  <tr key={norm(c.name)}>
+                    <td>{c.name}</td>
+                    <td className="box">{c.box}</td>
+                    <td>{c.qty}</td>
+                    {isAdmin && (
+                      <td className="act">
+                        {c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
+                        <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {filtered.length > limit && (
+          <div style={{ marginTop: 12 }}>
+            <button className="ghost" onClick={() => setLimit(limit + PAGE)}>Mostrar más ({filtered.length - limit} restantes)</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
