@@ -4,6 +4,12 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 
 const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const PAGE = 200;
+const EXAMPLES = {
+  auto: '1 Dark Ritual (A25) 82\n3 Cyclonic Rift (RVR) 40\n1 The One Ring (LTR) 246 *F*\nCounterspell',
+  txt: '1 Dark Ritual (A25) 82\n3 Cyclonic Rift (RVR) 40\n1 The One Ring (LTR) 246 *F*\nCounterspell',
+  csv: 'Name,Set code,Collector number,Foil,Quantity\nDark Ritual,A25,82,normal,1\nCyclonic Rift,RVR,40,normal,3\nThe One Ring,LTR,246,foil,1',
+  json: '[\n  {"name": "Dark Ritual", "set": "A25", "number": "82", "quantity": 1},\n  {"name": "Cyclonic Rift", "set": "RVR", "number": "40", "quantity": 3},\n  {"name": "The One Ring", "set": "LTR", "number": "246", "foil": "foil"}\n]',
+};
 const label = (v) => (v ? String(v).replace(/_/g, ' ') : '');
 const money = (c) => (c.price ? `${c.price}${c.currency ? ' ' + c.currency : ''}` : '');
 const hasDetail = (c) =>
@@ -251,7 +257,7 @@ export default function Home() {
                 </select>
               </div>
             </div>
-            <textarea placeholder="…o pega aquí el contenido" value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); }} />
+            <textarea rows={6} placeholder={EXAMPLES[importFormat] || EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); }} />
             <div style={{ marginTop: 10 }}><button disabled={busy || !importText.trim()} onClick={doImport}>Importar</button></div>
             {importMsg && <div className={`msg ${importMsg.type}`}>{importMsg.text}</div>}
             {repeatedList.length > 0 && (
