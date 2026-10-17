@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readRole } from '@/lib/auth';
 import { parseImport } from '@/lib/parse';
-import { listAll, addMany, removeCard, removeMany, norm } from '@/lib/db';
+import { listAll, addMany, removeCard, removeMany, norm, normBinder, isBinderCode } from '@/lib/db';
 
 const deny = (status, error) => NextResponse.json({ error }, { status });
 
@@ -17,6 +17,8 @@ export async function GET() {
 export async function POST(req) {
   if (readRole() !== 'admin') return deny(403, 'Solo administradores');
   const body = await req.json().catch(() => ({}));
+  const binder = normBinder(body.binder);
+  if (binder && !isBinderCode(binder)) return deny(400, 'El binder debe tener el formato AA-001');
   let items = [];
   if (typeof body.text === 'string') {
     // Mismo formato del texto plano: "2 Nombre (SET) 123 *F*"
@@ -27,8 +29,8 @@ export async function POST(req) {
   if (!items.length) return deny(400, 'Escribe el nombre de la carta');
   if (items.length > 1) return deny(400, 'Escribe una sola carta por vez (para varias usa Importar)');
   try {
-    const { results } = await addMany(items);
-    return NextResponse.json({ result: results[0] });
+    const { results, autoBinder } = await addMany(items, { binder });
+    return NextResponse.json({ result: results[0], autoBinder });
   } catch (e) {
     return deny(500, 'Error de base de datos: ' + e.message);
   }

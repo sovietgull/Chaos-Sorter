@@ -1,17 +1,23 @@
-# Caos Sorter – Inventario de cartas por cajas
+# Caos Sorter – Inventario de cartas por binders
 
 App Next.js (App Router) lista para Vercel.
 
-- Cajas de 50 cartas con código `A-001`, `A-002`… Al llenarse, se abre la siguiente.
-- Carta nueva → última caja con espacio. Carta repetida → va a la caja donde ya estaba (aunque pase de 50).
-- **Administrador** (usuario/contraseña): agrega, quita, importa JSON / CSV / texto plano.
+- Las cartas se organizan en **binders** con código `AA-001`, `AA-002`… (tras `AA-999` sigue `AB-001`). No hay límite de cartas por binder.
+- Una misma carta puede estar repetida en binders distintos.
+- **Administrador** (usuario/contraseña): agrega, quita e importa JSON / CSV / texto plano.
 - **Invitado** (botón): solo ve la lista y busca.
+
+## Binders al agregar e importar
+
+- Campo **Binder** (texto libre con sugerencias, formato `AA-001`) en "Agregar carta" e "Importar". Puede ser un binder nuevo.
+- Si se deja vacío, las cartas van al binder con menos copias (o `AA-001` si no hay ninguno) y la app informa cuál.
+- Un CSV/JSON con binders (columna `Binder Name` de ManaBox o clave `binder`) los respeta. Si el binder ya existe en el inventario, la app pregunta por cada uno: **Unir** (suma) o **Sobreescribir** (reemplaza el contenido, mismo código).
 
 ## Despliegue en Vercel
 
 1. Sube esta carpeta a un repositorio de GitHub.
 2. En vercel.com → **Add New → Project** → importa el repo (Framework: Next.js, sin cambiar nada).
-3. En el proyecto: **Storage → Create / Connect Database → Upstash Redis** (Marketplace). Conéctalo al proyecto; Vercel agrega `KV_REST_API_URL` y `KV_REST_API_TOKEN` automáticamente.
+3. En el proyecto: **Storage → Create / Connect Database → Upstash Redis** (Marketplace). Vercel agrega `KV_REST_API_URL` y `KV_REST_API_TOKEN` automáticamente.
 4. En **Settings → Environment Variables** agrega:
    - `ADMIN_USER` – tu usuario
    - `ADMIN_PASSWORD` – tu contraseña
@@ -30,21 +36,21 @@ npm run dev
 
 **Texto plano** (una carta por línea; `3x Nombre` para varias copias; `#` = comentario)
 ```
-Dragón de fuego
+1 Dark Ritual (A25) 82
+1 The One Ring (LTR) 246 *F*
 3x Elfo arquero
 ```
 
-**CSV** (con o sin cabecera; separador `,` `;` o tab)
+**CSV** (exportación de ManaBox u otro con cabecera; separador `,` `;` o tab)
 ```
-name,quantity
-Dragón de fuego,1
-"Elfo, arquero",3
+Binder Name,Binder Type,Name,Set code,Collector number,Foil,Quantity
+AA-001,binder,Dark Ritual,A25,82,normal,1
 ```
 
-**JSON** (cualquiera de estas formas)
+**JSON**
 ```json
 ["Dragón de fuego", "Elfo arquero"]
-[{"name": "Dragón de fuego", "quantity": 2}]
+[{"name": "Dark Ritual", "quantity": 2, "set": "A25", "number": "82", "binder": "AA-001"}]
 {"cards": [{"nombre": "Elfo arquero", "cantidad": 3}]}
 ```
 

@@ -4,15 +4,17 @@ import { parseImport } from '@/lib/parse';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 
 const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+const BINDER_RE = /^[A-Z]{2}-\d{3}$/;
 const PAGE = 200;
 const EXAMPLES = {
   auto: '1 Dark Ritual (A25) 82\n3 Cyclonic Rift (RVR) 40\n1 The One Ring (LTR) 246 *F*\nCounterspell',
   txt: '1 Dark Ritual (A25) 82\n3 Cyclonic Rift (RVR) 40\n1 The One Ring (LTR) 246 *F*\nCounterspell',
-  csv: 'Name,Set code,Collector number,Foil,Quantity\nDark Ritual,A25,82,normal,1\nCyclonic Rift,RVR,40,normal,3\nThe One Ring,LTR,246,foil,1',
-  json: '[\n  {"name": "Dark Ritual", "set": "A25", "number": "82", "quantity": 1},\n  {"name": "Cyclonic Rift", "set": "RVR", "number": "40", "quantity": 3},\n  {"name": "The One Ring", "set": "LTR", "number": "246", "foil": "foil"}\n]',
+  csv: 'Binder Name,Binder Type,Name,Set code,Collector number,Foil,Quantity\nAA-001,binder,Dark Ritual,A25,82,normal,1\nAA-001,binder,Cyclonic Rift,RVR,40,normal,3\nAA-002,binder,The One Ring,LTR,246,foil,1',
+  json: '[\n  {"name": "Dark Ritual", "set": "A25", "number": "82", "quantity": 1, "binder": "AA-001"},\n  {"name": "Cyclonic Rift", "set": "RVR", "number": "40", "quantity": 3},\n  {"name": "The One Ring", "set": "LTR", "number": "246", "foil": "foil"}\n]',
 };
 const label = (v) => (v ? String(v).replace(/_/g, ' ') : '');
 const money = (c) => (c.price ? `${c.price}${c.currency ? ' ' + c.currency : ''}` : '');
+const copias = (n) => `${n} ${n === 1 ? 'copia' : 'copias'}`;
 const hasDetail = (c) =>
   !!(c.setName || c.scryfallId || c.manaboxId || c.misprint || c.altered || c.signed || c.proxy || c.added);
 
@@ -46,7 +48,7 @@ function Login({ onLogin }) {
     <div className="wrap">
       <div className="panel login">
         <h1>Caos Sorter</h1>
-        <p className="small">Inventario de cartas por cajas</p>
+        <p className="small">Inventario de cartas por binders</p>
         <form onSubmit={submit}>
           <input placeholder="Usuario" autoComplete="username" value={user} onChange={(e) => setUser(e.target.value)} />
           <input type="password" placeholder="Contraseña" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -66,8 +68,7 @@ export default function Home() {
   const [role, setRole] = useState(undefined); // undefined = cargando, null = sin sesión
   const [cards, setCards] = useState([]);
   const [boxes, setBoxes] = useState([]);
-  const [target, setTarget] = useState(null);
-  const [boxSize, setBoxSize] = useState(50);
+  const [auto, setAuto] = useState('AA-001'); // binder que se usa si no se indica ninguno
   const [query, setQuery] = useState('');
   const [boxFilter, setBoxFilter] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -75,13 +76,17 @@ export default function Home() {
   const [selected, setSelected] = useState({});
 
   const [newName, setNewName] = useState('');
+  const [newBinder, setNewBinder] = useState('');
   const [addMsg, setAddMsg] = useState(null);
 
   const [importText, setImportText] = useState('');
   const [importFormat, setImportFormat] = useState('auto');
+  const [importBinder, setImportBinder] = useState('');
   const [filename, setFilename] = useState('');
   const [importMsg, setImportMsg] = useState(null);
   const [repeatedList, setRepeatedList] = useState([]);
+  const [conflicts, setConflicts] = useState(null); // binders del archivo que ya existen
+  const [choices, setChoices] = useState({}); // código -> 'merge' | 'overwrite'
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -89,7 +94,7 @@ export default function Home() {
     if (r.status === 401) { setRole(null); return; }
     if (r.ok) {
       setCards(r.data.cards); setBoxes(r.data.boxes);
-      setTarget(r.data.target); setBoxSize(r.data.boxSize);
+      if (r.data.auto) setAuto(r.data.auto);
       setSelected((prev) => {
         const ids = new Set(r.data.cards.map((c) => c.id));
         const next = {};
@@ -107,23 +112,34 @@ export default function Home() {
     })();
   }, [load]);
 
-  // nombre -> { caja, copias totales } (una carta puede tener varias impresiones)
+  // nombre -> lista de { binder, copias } (una carta puede estar en varios binders)
   const byName = useMemo(() => {
     const m = new Map();
     for (const c of cards) {
       const k = norm(c.name);
-      const cur = m.get(k);
-      if (cur) cur.qty += c.qty;
-      else m.set(k, { box: c.box, qty: c.qty });
+      const list = m.get(k) || [];
+      const f = list.find((x) => x.box === c.box);
+      if (f) f.qty += c.qty;
+      else list.push({ box: c.box, qty: c.qty });
+      m.set(k, list);
     }
     return m;
   }, [cards]);
+  const counts = useMemo(() => Object.fromEntries(boxes.map((b) => [b.code, b.count])), [boxes]);
+
   // Lo escrito en "Agregar carta" se lee con el mismo formato del texto plano
   const parsed = useMemo(() => {
     if (!newName.trim()) return null;
     try { return parseImport(newName, 'txt').items[0] || null; } catch { return null; }
   }, [newName]);
   const existing = parsed ? byName.get(norm(parsed.name)) : null;
+  const binderInput = newBinder.trim();
+  const binderOk = !binderInput || BINDER_RE.test(binderInput);
+  const dest = binderInput || auto;
+  const hereRow = existing?.find((x) => x.box === dest);
+  const elsewhere = (existing || []).filter((x) => x.box !== dest);
+
+  const importBinderOk = !importBinder.trim() || BINDER_RE.test(importBinder.trim());
 
   const filtered = useMemo(() => {
     const q = norm(query);
@@ -143,24 +159,25 @@ export default function Home() {
 
   async function addCard(e) {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim() || !binderOk) return;
     const n = parsed?.qty || 1;
     setBusy(true); setAddMsg(null);
-    const r = await api('/api/cards', 'POST', { text: newName });
+    const r = await api('/api/cards', 'POST', { text: newName, binder: binderInput });
     setBusy(false);
     if (!r.ok) { setAddMsg({ type: 'bad', text: r.data.error || 'Error al agregar' }); return; }
     const x = r.data.result;
+    const autoNote = r.data.autoBinder ? ' (binder elegido automáticamente: el más vacío)' : '';
     setAddMsg(x.repeated
-      ? { type: 'warn', text: `"${x.name}" ya existía: se agregó ${n} ${n === 1 ? 'copia' : 'copias'} en la caja ${x.box}.` }
-      : { type: 'ok', text: `"${x.name}" agregada a la caja ${x.box}${n > 1 ? ` (${n} copias)` : ''}.` });
+      ? { type: 'warn', text: `"${x.name}" ya estaba en el binder ${x.box}: se agregó ${copias(n)} (ahora ${x.total}).${autoNote}` }
+      : { type: 'ok', text: `"${x.name}" agregada al binder ${x.box}${n > 1 ? ` (${copias(n)})` : ''}.${autoNote}` });
     setNewName('');
     await load();
   }
 
   async function remove(card, all) {
     const text = all
-      ? `¿Eliminar todas las copias de "${card.name}"${card.set ? ' (' + card.set + ')' : ''} (${card.qty}) de la caja ${card.box}?`
-      : `¿Quitar 1 copia de "${card.name}"${card.set ? ' (' + card.set + ')' : ''} de la caja ${card.box}?`;
+      ? `¿Eliminar todas las copias de "${card.name}"${card.set ? ' (' + card.set + ')' : ''} (${card.qty}) del binder ${card.box}?`
+      : `¿Quitar 1 copia de "${card.name}"${card.set ? ' (' + card.set + ')' : ''} del binder ${card.box}?`;
     if (!confirm(text)) return;
     const r = await api('/api/cards', 'DELETE', { id: card.id, all });
     if (!r.ok) alert(r.data.error || 'Error al eliminar');
@@ -186,7 +203,7 @@ export default function Home() {
     if (!selectedIds.length) return;
     const copies = cards.filter((c) => selected[c.id]).reduce((a, c) => a + c.qty, 0);
     const n = selectedIds.length;
-    if (!confirm(`¿Eliminar ${n} ${n === 1 ? 'carta' : 'cartas'} (${copies} ${copies === 1 ? 'copia' : 'copias'} en total) del inventario? Esta acción no se puede deshacer.`)) return;
+    if (!confirm(`¿Eliminar ${n} ${n === 1 ? 'carta' : 'cartas'} (${copias(copies)} en total) del inventario? Esta acción no se puede deshacer.`)) return;
     setBusy(true);
     const r = await api('/api/cards', 'DELETE', { ids: selectedIds });
     setBusy(false);
@@ -195,32 +212,74 @@ export default function Home() {
     await load();
   }
 
+  function resetImportState() {
+    setConflicts(null); setChoices({});
+  }
+
   async function onFile(e) {
     const f = e.target.files?.[0];
     if (!f) return;
     setFilename(f.name);
     setImportText(await f.text());
+    resetImportState();
   }
 
-  async function doImport() {
+  async function doImport(resolutions) {
     setBusy(true); setImportMsg(null); setRepeatedList([]);
-    const r = await api('/api/import', 'POST', { content: importText, format: importFormat, filename });
+    const r = await api('/api/import', 'POST', {
+      content: importText,
+      format: importFormat,
+      filename,
+      binder: importBinder.trim(),
+      resolutions,
+    });
     setBusy(false);
     if (!r.ok) { setImportMsg({ type: 'bad', text: r.data.error || 'Error al importar' }); return; }
     const d = r.data;
+    if (d.needsDecision) {
+      setConflicts(d.conflicts);
+      setChoices({});
+      return;
+    }
+    resetImportState();
+    const list = d.binders || [];
+    const binderText = list.slice(0, 12).map((b) => `${b.code} (${b.copies})`).join(', ') + (list.length > 12 ? '…' : '');
+    const extra = [
+      d.overwritten?.length ? `Sobreescritos: ${d.overwritten.join(', ')}.` : '',
+      d.autoBinder ? `Sin binder indicado: se usó ${d.autoBinder} (el más vacío).` : '',
+      binderText ? `Binders: ${binderText}.` : '',
+    ].filter(Boolean).join(' ');
     setImportMsg({
       type: 'ok',
-      text: `Importación (${d.format.toUpperCase()}): ${d.processed} filas procesadas · ${d.created} cartas nuevas · ${d.repeated} repetidas agregadas a su caja.`,
+      text: `Importación (${d.format.toUpperCase()}): ${d.processed} filas procesadas · ${d.created} nuevas · ${d.repeated} ya existían en su binder (copias sumadas). ${extra}`,
     });
     setRepeatedList(d.repeatedList || []);
     setImportText(''); setFilename('');
     await load();
   }
 
+  function setAllChoices(value) {
+    const next = {};
+    for (const c of conflicts || []) next[c.code] = value;
+    setChoices(next);
+  }
+
+  async function continueImport() {
+    const over = (conflicts || []).filter((c) => choices[c.code] === 'overwrite');
+    if (over.length) {
+      const lines = over
+        .map((c) => `${c.code}: ${copias(c.current)} actuales → ${copias(c.incomingCopies)} importadas`)
+        .join('\n');
+      if (!confirm(`Se eliminarán las cartas actuales de estos binders y quedarán solo las importadas:\n\n${lines}\n\n¿Continuar?`)) return;
+    }
+    await doImport(choices);
+  }
+
   if (role === undefined) return <div className="wrap"><p className="small">Cargando…</p></div>;
   if (!role) return <Login onLogin={async (r) => { setRole(r); await load(); }} />;
 
   const isAdmin = role === 'admin';
+  const allChosen = (conflicts || []).every((c) => choices[c.code]);
 
   return (
     <div className="wrap">
@@ -232,17 +291,40 @@ export default function Home() {
         <button className="ghost" onClick={logout}>Salir</button>
       </header>
 
+      <datalist id="binders-list">
+        {boxes.map((b) => <option key={b.code} value={b.code} />)}
+      </datalist>
+
       {isAdmin && (
         <>
           <div className="panel">
             <h2>Agregar carta</h2>
             <form className="row" onSubmit={addCard}>
               <div className="grow"><input placeholder="2 Cyclonic Rift (RVR) 40 *F*" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
-              <button disabled={busy || !parsed}>Agregar</button>
+              <div style={{ width: 200 }}>
+                <input
+                  list="binders-list"
+                  placeholder="Binder (vacío = automático)"
+                  value={newBinder}
+                  onChange={(e) => setNewBinder(e.target.value.toUpperCase())}
+                />
+              </div>
+              <button disabled={busy || !parsed || !binderOk}>Agregar</button>
             </form>
-            {parsed && (existing
-              ? <div className="hint warn">⚠ Ya existe en la caja <b>{existing.box}</b> ({existing.qty} {existing.qty === 1 ? 'copia' : 'copias'}). Se agregará ahí.</div>
-              : target && <div className="hint">Carta nueva → caja <b>{target.code}</b> ({target.count}/{boxSize}{target.count === 0 ? ', caja nueva' : ''}).</div>)}
+            {!binderOk && <div className="hint warn">⚠ El binder debe tener el formato AA-001 (dos letras, guion y tres números).</div>}
+            {parsed && binderOk && (
+              <div className="hint">
+                Se agregará al binder <b>{dest}</b>
+                {dest in counts ? ` (${copias(counts[dest])} actuales)` : ' (binder nuevo)'}
+                {!binderInput ? ' · el más vacío' : ''}.
+              </div>
+            )}
+            {parsed && binderOk && hereRow && (
+              <div className="hint warn">⚠ Ya existe en ese binder ({copias(hereRow.qty)}). Se sumarán las copias.</div>
+            )}
+            {parsed && binderOk && elsewhere.length > 0 && (
+              <div className="hint">También la tienes en: {elsewhere.map((x) => `${x.box} (${x.qty})`).join(', ')}.</div>
+            )}
             {parsed && (parsed.qty > 1 || parsed.set || parsed.number || parsed.foil) && (
               <div className="hint">
                 Se agregará: {parsed.qty} × <b>{parsed.name}</b>
@@ -256,24 +338,68 @@ export default function Home() {
             <h2>Importar cartas</h2>
             <p className="small" style={{ marginTop: 0 }}>
               JSON (lista de nombres u objetos), CSV (exportación de ManaBox o columnas name/quantity) o texto plano (una carta por línea: "1 Nombre (SET) 123", "3x Nombre" o solo el nombre). Los datos extra (set, número, foil, etc.) se guardan si vienen y se omiten si no.
+              Si el archivo trae binders con código (ej. AA-001), se respetan; el campo "Binder" se usa para las cartas que no traen uno. Si lo dejas vacío, van al binder más vacío.
             </p>
             <div className="row" style={{ marginBottom: 10 }}>
               <div className="grow"><input type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" onChange={onFile} /></div>
               <div style={{ width: 160 }}>
-                <select value={importFormat} onChange={(e) => setImportFormat(e.target.value)}>
+                <select value={importFormat} onChange={(e) => { setImportFormat(e.target.value); resetImportState(); }}>
                   <option value="auto">Formato: automático</option>
                   <option value="json">JSON</option>
                   <option value="csv">CSV</option>
                   <option value="txt">Texto plano</option>
                 </select>
               </div>
+              <div style={{ width: 200 }}>
+                <input
+                  list="binders-list"
+                  placeholder="Binder (vacío = automático)"
+                  value={importBinder}
+                  onChange={(e) => { setImportBinder(e.target.value.toUpperCase()); resetImportState(); }}
+                />
+              </div>
             </div>
-            <textarea rows={6} placeholder={EXAMPLES[importFormat] || EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); }} />
-            <div style={{ marginTop: 10 }}><button disabled={busy || !importText.trim()} onClick={doImport}>Importar</button></div>
+            {!importBinderOk && <div className="hint warn" style={{ marginBottom: 8 }}>⚠ El binder debe tener el formato AA-001.</div>}
+            <textarea rows={6} placeholder={EXAMPLES[importFormat] || EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); resetImportState(); }} />
+            <div style={{ marginTop: 10 }}>
+              <button disabled={busy || !importText.trim() || !importBinderOk || !!conflicts} onClick={() => doImport()}>Importar</button>
+            </div>
+
+            {conflicts && (
+              <div className="msg warn">
+                <div><b>Estos binders del archivo ya existen en el inventario.</b> Elige qué hacer con cada uno:</div>
+                <div className="small" style={{ margin: '4px 0 8px' }}>
+                  Unir: se suman las cartas del archivo a las que ya hay. Sobreescribir: se eliminan las actuales y queda solo lo importado, con el mismo código.
+                </div>
+                <div className="row" style={{ marginBottom: 8 }}>
+                  <button className="ghost small-btn" onClick={() => setAllChoices('merge')}>Unir todos</button>
+                  <button className="ghost small-btn" onClick={() => setAllChoices('overwrite')}>Sobreescribir todos</button>
+                </div>
+                {conflicts.map((c) => (
+                  <div className="row" key={c.code} style={{ alignItems: 'center', marginBottom: 6 }}>
+                    <div className="grow" style={{ flex: '1 1 260px' }}>
+                      <b>{c.code}</b> · {copias(c.current)} actuales → {copias(c.incomingCopies)} en el archivo
+                    </div>
+                    <div style={{ width: 230 }}>
+                      <select value={choices[c.code] || ''} onChange={(e) => setChoices({ ...choices, [c.code]: e.target.value })}>
+                        <option value="">Elegir…</option>
+                        <option value="merge">Unir (sumar)</option>
+                        <option value="overwrite">Sobreescribir (reemplazar)</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button disabled={busy || !allChosen} onClick={continueImport}>Continuar con la importación</button>
+                  <button className="ghost" disabled={busy} onClick={resetImportState}>Cancelar</button>
+                </div>
+              </div>
+            )}
+
             {importMsg && <div className={`msg ${importMsg.type}`}>{importMsg.text}</div>}
             {repeatedList.length > 0 && (
               <details style={{ marginTop: 8 }}>
-                <summary className="small">Ver repetidas y su caja</summary>
+                <summary className="small">Ver repetidas y su binder</summary>
                 <div className="small">{repeatedList.map((r, i) => <div key={i}>{r.name} → {r.box}</div>)}</div>
               </details>
             )}
@@ -286,13 +412,13 @@ export default function Home() {
         <div className="stats">
           <span><b>{cards.length}</b> cartas distintas</span>
           <span><b>{totalCopies}</b> copias</span>
-          <span><b>{boxes.length}</b> cajas</span>
+          <span><b>{boxes.filter((b) => b.count > 0).length}</b> binders</span>
         </div>
         <div className="row" style={{ marginBottom: 12 }}>
           <div className="grow"><input placeholder="Buscar por carta o set…" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} /></div>
           <div style={{ width: 200 }}>
             <select value={boxFilter} onChange={(e) => { setBoxFilter(e.target.value); setLimit(PAGE); }}>
-              <option value="">Todas las cajas</option>
+              <option value="">Todos los binders</option>
               {boxes.filter((b) => b.count > 0).map((b) => <option key={b.code} value={b.code}>{b.code} ({b.count})</option>)}
             </select>
           </div>
@@ -314,7 +440,7 @@ export default function Home() {
               <thead>
                 <tr>
                   {isAdmin && <th className="chk"><input type="checkbox" title="Seleccionar todas las que se ven con el filtro actual" checked={allSelected} onChange={toggleAll} /></th>}
-                  <th>Carta</th><th>Caja</th><th>Copias</th><th>Set</th><th>N°</th><th>Foil</th>
+                  <th>Carta</th><th>Binder</th><th>Copias</th><th>Set</th><th>N°</th><th>Foil</th>
                   <th>Rareza</th><th>Estado</th><th>Idioma</th><th>Precio</th>{isAdmin && <th></th>}
                 </tr>
               </thead>
