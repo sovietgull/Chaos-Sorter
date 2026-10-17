@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 
 const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const BINDER_RE = /^[A-Z]{2}-\d{3}$/;
-const PAGE = 200;
+const PAGE_SIZES = [25, 50, 100, 200];
 const EXAMPLES = {
   auto: '1 Dark Ritual (A25) 82\n3 Cyclonic Rift (RVR) 40\n1 The One Ring (LTR) 246 *F*\nCounterspell',
   txt: '1 Dark Ritual (A25) 82\n3 Cyclonic Rift (RVR) 40\n1 The One Ring (LTR) 246 *F*\nCounterspell',
@@ -27,6 +27,35 @@ async function api(path, method = 'GET', body) {
   let data = {};
   try { data = await res.json(); } catch {}
   return { ok: res.ok, status: res.status, data };
+}
+
+function Pager({ page, totalPages, onPage, pageSize, onSize, total }) {
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(total, page * pageSize);
+  const nums = [];
+  for (let i = 1; i <= totalPages; i++) {
+    if (i === 1 || i === totalPages || Math.abs(i - page) <= 2) nums.push(i);
+    else if (nums[nums.length - 1] !== '…') nums.push('…');
+  }
+  return (
+    <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', margin: '10px 0' }}>
+      <span className="small">Mostrando {from}–{to} de {total}</span>
+      <div className="row" style={{ alignItems: 'center', gap: 6 }}>
+        <button className="ghost small-btn" disabled={page <= 1} onClick={() => onPage(page - 1)}>‹ Anterior</button>
+        {nums.map((n, i) =>
+          n === '…' ? (
+            <span key={'e' + i} className="small">…</span>
+          ) : (
+            <button key={n} className={n === page ? 'small-btn' : 'ghost small-btn'} onClick={() => onPage(n)}>{n}</button>
+          )
+        )}
+        <button className="ghost small-btn" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Siguiente ›</button>
+        <select style={{ width: 'auto' }} value={pageSize} onChange={(e) => onSize(Number(e.target.value))} title="Cartas por página">
+          {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} por página</option>)}
+        </select>
+      </div>
+    </div>
+  );
 }
 
 function Login({ onLogin }) {
@@ -71,7 +100,8 @@ export default function Home() {
   const [auto, setAuto] = useState('AA-001'); // binder que se usa si no se indica ninguno
   const [query, setQuery] = useState('');
   const [boxFilter, setBoxFilter] = useState('');
-  const [limit, setLimit] = useState(PAGE);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [open, setOpen] = useState({});
   const [selected, setSelected] = useState({});
 
@@ -279,6 +309,14 @@ export default function Home() {
   if (!role) return <Login onLogin={async (r) => { setRole(r); await load(); }} />;
 
   const isAdmin = role === 'admin';
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const curPage = Math.min(page, totalPages);
+  const visible = filtered.slice((curPage - 1) * pageSize, curPage * pageSize);
+  const goPage = (n, scroll) => {
+    setPage(n);
+    if (scroll) document.getElementById('inventario')?.scrollIntoView({ behavior: 'smooth' });
+  };
+  const changeSize = (n) => { setPageSize(n); setPage(1); };
   const allChosen = (conflicts || []).every((c) => choices[c.code]);
 
   return (
@@ -407,7 +445,7 @@ export default function Home() {
         </>
       )}
 
-      <div className="panel">
+      <div className="panel" id="inventario">
         <h2>Inventario</h2>
         <div className="stats">
           <span><b>{cards.length}</b> cartas distintas</span>
@@ -415,9 +453,9 @@ export default function Home() {
           <span><b>{boxes.filter((b) => b.count > 0).length}</b> binders</span>
         </div>
         <div className="row" style={{ marginBottom: 12 }}>
-          <div className="grow"><input placeholder="Buscar por carta o set…" value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} /></div>
+          <div className="grow"><input placeholder="Buscar por carta o set…" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></div>
           <div style={{ width: 200 }}>
-            <select value={boxFilter} onChange={(e) => { setBoxFilter(e.target.value); setLimit(PAGE); }}>
+            <select value={boxFilter} onChange={(e) => { setBoxFilter(e.target.value); setPage(1); }}>
               <option value="">Todos los binders</option>
               {boxes.filter((b) => b.count > 0).map((b) => <option key={b.code} value={b.code}>{b.code} ({b.count})</option>)}
             </select>
@@ -435,6 +473,7 @@ export default function Home() {
               <button className="ghost small-btn" onClick={() => setSelected({})}>Deseleccionar</button>
             </div>
           )}
+          <Pager page={curPage} totalPages={totalPages} onPage={(n) => goPage(n)} pageSize={pageSize} onSize={changeSize} total={filtered.length} />
           <div style={{ overflowX: 'auto' }}>
             <table className="cards">
               <thead>
@@ -445,7 +484,7 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.slice(0, limit).map((c) => (
+                {visible.map((c) => (
                   <Fragment key={c.id}>
                     <tr className={selected[c.id] ? 'sel' : ''}>
                       {isAdmin && (
@@ -496,12 +535,8 @@ export default function Home() {
               </tbody>
             </table>
           </div>
+          <Pager page={curPage} totalPages={totalPages} onPage={(n) => goPage(n, true)} pageSize={pageSize} onSize={changeSize} total={filtered.length} />
           </>
-        )}
-        {filtered.length > limit && (
-          <div style={{ marginTop: 12 }}>
-            <button className="ghost" onClick={() => setLimit(limit + PAGE)}>Mostrar más ({filtered.length - limit} restantes)</button>
-          </div>
         )}
       </div>
     </div>
