@@ -309,7 +309,7 @@ export default function Home() {
     window.addEventListener('scroll', h, { passive: true });
     return () => window.removeEventListener('scroll', h);
   }, []);
-  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter, effView]);
+  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter]);
 
   const load = useCallback(async () => {
     const r = await api('/api/cards');
@@ -343,6 +343,8 @@ export default function Home() {
   const myCards = useMemo(() => cards.filter((c) => c.owner === meOwner), [cards, meOwner]);
   const myBoxes = useMemo(() => boxes.filter((b) => b.owner === meOwner), [boxes, meOwner]);
   const auto = autos[meOwner] || 'AA-001';
+  // Al cambiar de inventario también se oculta la vista previa
+  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [effView]);
 
   // nombre -> lista de { binder, copias } en MI inventario (una carta puede estar en varios binders)
   const byName = useMemo(() => {
