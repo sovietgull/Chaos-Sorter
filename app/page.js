@@ -1,7 +1,8 @@
 'use client';
 
 import { parseImport } from '@/lib/parse';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { getCardImages } from '@/lib/cardImage';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 const BINDER_RE = /^[A-Z]{2}-\d{3}$/;
@@ -54,6 +55,50 @@ function Pager({ page, totalPages, onPage, pageSize, onSize, total }) {
           {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} por página</option>)}
         </select>
       </div>
+    </div>
+  );
+}
+
+// Imagen(es) de una carta: carga con marco de proporción fija y muestra ambas caras si es de doble cara
+function CardPreview({ card, width, wrap, onUnavailable, onLayout }) {
+  const [res, setRes] = useState(undefined);
+  const [frontOk, setFrontOk] = useState(false);
+  const [backState, setBackState] = useState('pending'); // pending | ok | none
+
+  useEffect(() => {
+    let live = true;
+    getCardImages(card).then((r) => {
+      if (!live) return;
+      if (r) setRes(r);
+      else onUnavailable();
+    });
+    return () => { live = false; };
+  }, [card.id]);
+
+  useEffect(() => { onLayout?.(); });
+
+  const h = Math.round((width * 680) / 488);
+  const face = (src, ok, onOk, onBad, alt) => (
+    <div
+      style={{
+        position: 'relative', width, height: h, flex: '0 0 auto', borderRadius: 12, overflow: 'hidden',
+        background: 'rgba(128,128,128,.3)',
+        animation: ok ? 'none' : 'cs-pulse 1.2s ease-in-out infinite',
+      }}
+    >
+      {src && (
+        <img
+          src={src} alt={alt} draggable={false} onLoad={onOk} onError={onBad}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: ok ? 1 : 0, transition: 'opacity .15s' }}
+        />
+      )}
+    </div>
+  );
+  const showBack = res?.back && backState !== 'none';
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: wrap ? 'wrap' : 'nowrap', justifyContent: 'center' }}>
+      {face(res?.front, frontOk, () => setFrontOk(true), onUnavailable, card.name)}
+      {showBack && face(res.back, backState === 'ok', () => setBackState('ok'), () => setBackState('none'), card.name + ' (reverso)')}
     </div>
   );
 }
@@ -118,6 +163,65 @@ export default function Home() {
   const [conflicts, setConflicts] = useState(null); // binders del archivo que ya existen
   const [choices, setChoices] = useState({}); // código -> 'merge' | 'overwrite'
   const [busy, setBusy] = useState(false);
+
+  // Vista previa de la carta (solo invitados)
+  const HOVER_DELAY = 230;
+  const [tip, setTip] = useState(null); // carta bajo el cursor
+  const [touch, setTouch] = useState(false); // sin hover (celular/tablet)
+  const [modalCard, setModalCard] = useState(null);
+  const [toast, setToast] = useState('');
+  const tipRef = useRef(null);
+  const timerRef = useRef(null);
+  const posRef = useRef({ x: 0, y: 0 });
+
+  const placeTip = useCallback(() => {
+    const el = tipRef.current;
+    if (!el) return;
+    const { x, y } = posRef.current;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const pad = 16, vw = window.innerWidth, vh = window.innerHeight;
+    let left = x + pad;
+    if (left + w > vw - 8) left = x - pad - w;
+    let top = y + pad;
+    if (top + h > vh - 8) top = y - pad - h;
+    left = Math.max(8, Math.min(left, vw - w - 8));
+    top = Math.max(8, Math.min(top, vh - h - 8));
+    el.style.transform = `translate(${left}px, ${top}px)`;
+  }, []);
+
+  function hoverStart(e, card) {
+    posRef.current = { x: e.clientX, y: e.clientY };
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setTip(card), HOVER_DELAY);
+  }
+  function hoverMove(e) {
+    posRef.current = { x: e.clientX, y: e.clientY };
+    placeTip();
+  }
+  function hoverEnd() {
+    clearTimeout(timerRef.current);
+    setTip(null);
+  }
+  function showToast(text) {
+    setToast(text);
+    setTimeout(() => setToast(''), 2200);
+  }
+
+  useEffect(() => {
+    const mq = window.matchMedia('(hover: none)');
+    const upd = () => setTouch(mq.matches);
+    upd();
+    mq.addEventListener?.('change', upd);
+    return () => mq.removeEventListener?.('change', upd);
+  }, []);
+
+  // Al hacer scroll, cambiar de página o filtrar, se oculta la vista previa
+  useEffect(() => {
+    const h = () => { clearTimeout(timerRef.current); setTip(null); };
+    window.addEventListener('scroll', h, { passive: true });
+    return () => window.removeEventListener('scroll', h);
+  }, []);
+  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter]);
 
   const load = useCallback(async () => {
     const r = await api('/api/cards');
@@ -321,6 +425,7 @@ export default function Home() {
 
   return (
     <div className="wrap">
+      <style>{'@keyframes cs-pulse{0%,100%{opacity:.55}50%{opacity:1}}'}</style>
       <header className="top">
         <div>
           <h1>Caos Sorter</h1>
@@ -486,14 +591,26 @@ export default function Home() {
               <tbody>
                 {visible.map((c) => (
                   <Fragment key={c.id}>
-                    <tr className={selected[c.id] ? 'sel' : ''}>
+                    <tr
+                      className={selected[c.id] ? 'sel' : ''}
+                      onMouseEnter={!isAdmin && !touch ? (e) => hoverStart(e, c) : undefined}
+                      onMouseMove={!isAdmin && !touch ? hoverMove : undefined}
+                      onMouseLeave={!isAdmin && !touch ? hoverEnd : undefined}
+                    >
                       {isAdmin && (
                         <td className="chk">
                           <input type="checkbox" checked={!!selected[c.id]} onChange={() => setSelected({ ...selected, [c.id]: !selected[c.id] })} />
                         </td>
                       )}
                       <td>
-                        {c.name}
+                        {!isAdmin && touch ? (
+                          <button
+                            onClick={() => setModalCard(c)}
+                            style={{ background: 'none', border: 'none', padding: 0, margin: 0, color: 'inherit', font: 'inherit', textDecoration: 'underline dotted', cursor: 'pointer', textAlign: 'left' }}
+                          >
+                            {c.name}
+                          </button>
+                        ) : c.name}
                         {hasDetail(c) && (
                           <button className="link" title="Más datos" onClick={() => setOpen({ ...open, [c.id]: !open[c.id] })}>
                             {open[c.id] ? '▾' : '▸'}
@@ -539,6 +656,50 @@ export default function Home() {
           </>
         )}
       </div>
+
+      {!isAdmin && !touch && (
+        <div
+          ref={tipRef}
+          style={{
+            position: 'fixed', left: 0, top: 0, zIndex: 60, pointerEvents: 'none',
+            display: tip ? 'block' : 'none', padding: 6, borderRadius: 14,
+            background: 'rgba(20,20,24,.92)', boxShadow: '0 10px 30px rgba(0,0,0,.45)',
+            transition: 'transform .06s linear', willChange: 'transform',
+          }}
+        >
+          {tip && <CardPreview key={tip.id} card={tip} width={260} onUnavailable={() => setTip(null)} onLayout={placeTip} />}
+        </div>
+      )}
+
+      {!isAdmin && touch && modalCard && (
+        <div
+          onClick={() => setModalCard(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,.78)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, overflow: 'auto' }}
+        >
+          <button
+            onClick={() => setModalCard(null)}
+            aria-label="Cerrar"
+            style={{ position: 'fixed', top: 12, right: 12, zIndex: 101, width: 40, height: 40, borderRadius: 20, border: 'none', fontSize: 20, background: 'rgba(255,255,255,.9)', color: '#111' }}
+          >
+            ✕
+          </button>
+          <div onClick={(e) => e.stopPropagation()} style={{ margin: 'auto' }}>
+            <CardPreview
+              key={modalCard.id}
+              card={modalCard}
+              width={Math.min(300, window.innerWidth - 48)}
+              wrap
+              onUnavailable={() => { setModalCard(null); showToast('No hay imagen disponible para esta carta'); }}
+            />
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 120, padding: '10px 16px', borderRadius: 10, background: 'rgba(20,20,24,.95)', color: '#fff', fontSize: 14 }}>
+          {toast}
+        </div>
+      )}
     </div>
   );
 }
