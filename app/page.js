@@ -60,10 +60,42 @@ function Pager({ page, totalPages, onPage, pageSize, onSize, total }) {
 }
 
 // Imagen(es) de una carta: carga con marco de proporción fija y muestra ambas caras si es de doble cara
+// Una cara de la carta: muestra primero la imagen pequeña (liviana, suele estar en caché) y la cambia por la normal
+// cuando termina de cargar. Ambas ocupan el mismo ancho y alto, así que no hay saltos de tamaño.
+function Face({ src, small, width, height, alt, onGood, onBad }) {
+  const [smallOk, setSmallOk] = useState(false);
+  const [normalOk, setNormalOk] = useState(false);
+  const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
+  return (
+    <div
+      style={{
+        position: 'relative', width, height, flex: '0 0 auto', borderRadius: 12, overflow: 'hidden',
+        background: 'rgba(128,128,128,.3)',
+        animation: smallOk || normalOk ? 'none' : 'cs-pulse 1.2s ease-in-out infinite',
+      }}
+    >
+      {small && (
+        <img
+          src={small} alt="" draggable={false}
+          onLoad={() => { setSmallOk(true); onGood?.(); }}
+          style={{ ...fill, opacity: smallOk ? 1 : 0 }}
+        />
+      )}
+      {src && (
+        <img
+          src={src} alt={alt} draggable={false}
+          onLoad={() => { setNormalOk(true); onGood?.(); }}
+          onError={onBad}
+          style={{ ...fill, opacity: normalOk ? 1 : 0, transition: 'opacity .15s' }}
+        />
+      )}
+    </div>
+  );
+}
+
 function CardPreview({ card, width, wrap, onUnavailable, onLayout }) {
   const [res, setRes] = useState(undefined);
-  const [frontOk, setFrontOk] = useState(false);
-  const [backState, setBackState] = useState('pending'); // pending | ok | none
+  const [backGone, setBackGone] = useState(false); // el reverso dio error: se oculta
 
   useEffect(() => {
     let live = true;
@@ -78,27 +110,16 @@ function CardPreview({ card, width, wrap, onUnavailable, onLayout }) {
   useEffect(() => { onLayout?.(); });
 
   const h = Math.round((width * 680) / 488);
-  const face = (src, ok, onOk, onBad, alt) => (
-    <div
-      style={{
-        position: 'relative', width, height: h, flex: '0 0 auto', borderRadius: 12, overflow: 'hidden',
-        background: 'rgba(128,128,128,.3)',
-        animation: ok ? 'none' : 'cs-pulse 1.2s ease-in-out infinite',
-      }}
-    >
-      {src && (
-        <img
-          src={src} alt={alt} draggable={false} onLoad={onOk} onError={onBad}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: ok ? 1 : 0, transition: 'opacity .15s' }}
-        />
-      )}
-    </div>
-  );
-  const showBack = res?.back && backState !== 'none';
+  const showBack = res?.back && !backGone;
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: wrap ? 'wrap' : 'nowrap', justifyContent: 'center' }}>
-      {face(res?.front, frontOk, () => setFrontOk(true), onUnavailable, card.name)}
-      {showBack && face(res.back, backState === 'ok', () => setBackState('ok'), () => setBackState('none'), card.name + ' (reverso)')}
+      <Face src={res?.front} small={res?.frontSmall} width={width} height={h} alt={card.name} onBad={onUnavailable} />
+      {showBack && (
+        <Face
+          src={res.back} small={res.backSmall} width={width} height={h} alt={card.name + ' (reverso)'}
+          onBad={() => setBackGone(true)}
+        />
+      )}
     </div>
   );
 }
@@ -126,6 +147,28 @@ function AdminsPanel({ me, users, reload }) {
     await reload();
   }
 
+  // Rellena el dato de reverso de las cartas ya guardadas; repite hasta terminar
+  async function backfill() {
+    setBusy(true); setMsg(null);
+    let done = 0;
+    for (let i = 0; i < 40; i++) {
+      const r = await api('/api/backfill', 'POST');
+      if (!r.ok) { setMsg({ type: 'bad', text: r.data.error || 'Error al actualizar los reversos' }); setBusy(false); return; }
+      done += r.data.updated;
+      if (r.data.remaining === 0) {
+        setMsg({ type: 'ok', text: done ? `Listo: se revisaron ${done} cartas.` : 'No había cartas por revisar.' });
+        break;
+      }
+      setMsg({ type: 'ok', text: `Actualizando reversos… ${done} revisadas, quedan ${r.data.remaining}.` });
+      if (r.data.updated === 0) {
+        setMsg({ type: 'warn', text: `No se pudo continuar${r.data.stopped ? ` (${r.data.stopped})` : ''}. Quedan ${r.data.remaining} cartas; inténtalo más tarde.` });
+        break;
+      }
+    }
+    setBusy(false);
+    await reload();
+  }
+
   const create = (e) => {
     e.preventDefault();
     call('POST', { username: newUser, password: newPass }, `Administrador "${newUser}" creado.`, () => { setNewUser(''); setNewPass(''); });
@@ -144,7 +187,7 @@ function AdminsPanel({ me, users, reload }) {
 
   return (
     <details className="panel">
-      <summary><b>{principal ? 'Administradores' : 'Mi contraseña'}</b></summary>
+      <summary><b>{principal ? 'Administradores' : 'Mi cuenta'}</b></summary>
       <div style={{ marginTop: 12 }}>
         {principal ? (
           <>
@@ -182,6 +225,14 @@ function AdminsPanel({ me, users, reload }) {
             <button disabled={busy || !oldPass || !myPass}>Cambiar contraseña</button>
           </form>
         )}
+        <div style={{ marginTop: 14 }}>
+          <div className="small" style={{ marginBottom: 6 }}>
+            Reversos de cartas de doble cara: las cartas nuevas se revisan solas al agregarlas o importarlas. Este botón revisa las que ya estaban guardadas.
+          </div>
+          <button className="ghost small-btn" disabled={busy} onClick={backfill}>
+            Actualizar reversos{principal ? ' (todos los inventarios)' : ''}
+          </button>
+        </div>
         {msg && <div className={`msg ${msg.type}`}>{msg.text}</div>}
       </div>
     </details>
@@ -503,6 +554,7 @@ export default function Home() {
     const extra = [
       d.overwritten?.length ? `Sobreescritos: ${d.overwritten.join(', ')}.` : '',
       d.autoBinder ? `Sin binder indicado: se usó ${d.autoBinder} (el más vacío).` : '',
+      d.pendingBack ? `${d.pendingBack} cartas quedaron sin revisar su reverso: usa "Actualizar reversos" en el panel superior.` : '',
       binderText ? `Binders: ${binderText}.` : '',
     ].filter(Boolean).join(' ');
     setImportMsg({

@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { addMany, binderCounts, clearBinder, isBinderCode, normBinder } from '@/lib/db';
 import { parseImport } from '@/lib/parse';
+import { enrichItems } from '@/lib/scryfall';
+
+// El tiempo de esta función se amplía donde Vercel lo permite (las consultas a Scryfall tienen su propio tope)
+export const maxDuration = 60;
 
 const MAX_ITEMS = 20000;
 const bad = (error, status = 400) => NextResponse.json({ error }, { status });
@@ -58,6 +62,10 @@ export async function POST(req) {
       return NextResponse.json({ needsDecision: true, format: parsed.format, conflicts });
     }
 
+    // Reversos: se consulta a Scryfall (en lotes) qué cartas nuevas tienen reverso y, si falta, su Scryfall ID.
+    // Se hace antes de tocar el inventario. Lo que no alcance a consultarse queda pendiente.
+    const { pending: pendingBack } = await enrichItems(parsed.items, { owner });
+
     // Sobreescribir: se vacía el binder actual y queda solo lo importado (mismo código)
     const overwritten = conflicts.filter((c) => choice[c.code] === 'overwrite').map((c) => c.code);
     for (const code of overwritten) await clearBinder(owner, code);
@@ -78,6 +86,7 @@ export async function POST(req) {
       binders,
       autoBinder,
       overwritten,
+      pendingBack,
       repeatedList: results.filter((r) => r.repeated).slice(0, 100),
     });
   } catch (e) {

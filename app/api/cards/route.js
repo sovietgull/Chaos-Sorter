@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { parseImport } from '@/lib/parse';
 import { listAll, addMany, removeCard, removeMany, ensureMigrated, norm, normBinder, isBinderCode } from '@/lib/db';
 import { listUsers, principal } from '@/lib/users';
+import { enrichItems } from '@/lib/scryfall';
 
 const deny = (status, error) => NextResponse.json({ error }, { status });
 
@@ -56,6 +57,8 @@ export async function POST(req) {
   if (!items.length) return deny(400, 'Escribe el nombre de la carta');
   if (items.length > 1) return deny(400, 'Escribe una sola carta por vez (para varias usa Importar)');
   try {
+    // Una sola consulta a Scryfall para saber si tiene reverso (si falla, se completa después)
+    await enrichItems(items, { owner: s.owner, budgetMs: 4000, useKnown: false });
     const { results, autoBinder } = await addMany(items, { binder, owner: s.owner });
     return NextResponse.json({ result: results[0], autoBinder });
   } catch (e) {

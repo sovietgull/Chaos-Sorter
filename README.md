@@ -20,6 +20,10 @@ Al actualizar a esta versión, el inventario único anterior pasa solo al admini
 - Si se deja vacío, las cartas van al binder con menos copias (o `AA-001` si no hay ninguno) y la app informa cuál.
 - Un CSV/JSON con binders (columna `Binder Name` de ManaBox o clave `binder`) los respeta. Si el binder ya existe en el inventario, la app pregunta por cada uno: **Unir** (suma) o **Sobreescribir** (reemplaza el contenido, mismo código).
 
+## Imágenes y reversos de cartas
+
+Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. Si hay cartas sin ese dato (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar reversos** del panel desplegable de administradores.
+
 ## Despliegue en Vercel
 
 1. Sube esta carpeta a un repositorio de GitHub.
