@@ -2,7 +2,7 @@ import './globals.css';
 
 export const metadata = {
   title: 'Caos Sorter · Inventario de cartas',
-  description: 'Organización de cartas por cajas',
+  description: 'Organización de cartas por binders',
 };
 
 export default function RootLayout({ children }) {

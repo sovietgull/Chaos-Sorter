@@ -1,17 +1,57 @@
 import { NextResponse } from 'next/server';
-import { COOKIE_NAME, cookieOptions, createToken, checkAdmin } from '@/lib/auth';
+import { redis, ensureMigrated } from '@/lib/db';
+import { principal, getUser, slug } from '@/lib/users';
+import { safeEqual, verifyPassword, startSession } from '@/lib/auth';
+
+const fail = (error, status = 400) => NextResponse.json({ error }, { status });
 
 export async function POST(req) {
-  if (!process.env.SESSION_SECRET) {
-    return NextResponse.json({ error: 'Falta configurar SESSION_SECRET en el servidor' }, { status: 500 });
-  }
   const body = await req.json().catch(() => ({}));
-  let role = null;
-  if (body.guest) role = 'guest';
-  else if (checkAdmin(String(body.user ?? ''), String(body.password ?? ''))) role = 'admin';
-  if (!role) return NextResponse.json({ error: 'Usuario o contraseña incorrectos' }, { status: 401 });
+  try {
+    if (body.guest) {
+      startSession({ role: 'guest' });
+      return NextResponse.json({ role: 'guest' });
+    }
 
-  const res = NextResponse.json({ role });
-  res.cookies.set(COOKIE_NAME, createToken(role), cookieOptions);
-  return res;
+    // Límite de intentos fallidos por IP: 10 cada 15 minutos
+    const ip = (req.headers.get('x-forwarded-for') || 'local').split(',')[0].trim();
+    const rlKey = `rl:login:${ip}`;
+    const tries = Number(await redis.get(rlKey)) || 0;
+    if (tries >= 10) return fail('Demasiados intentos. Espera unos minutos e inténtalo de nuevo.', 429);
+
+    const name = String(body.user || '').trim();
+    const password = String(body.password || '');
+    if (!name || !password) return fail('Usuario o contraseña incorrectos', 401);
+
+    const pr = principal();
+    const owner = slug(name);
+    let sess = null;
+
+    if (owner === pr.owner) {
+      // Administrador principal: ADMIN_USER / ADMIN_PASSWORD
+      const adminPass = process.env.ADMIN_PASSWORD || '';
+      if (pr.name && adminPass && safeEqual(password, adminPass)) {
+        sess = { role: 'admin', user: pr.name, owner: pr.owner, principal: true };
+      }
+    } else {
+      const u = await getUser(owner);
+      if (u && verifyPassword(password, u.pass)) {
+        sess = { role: 'admin', user: u.name, owner, principal: false };
+      }
+    }
+
+    if (!sess) {
+      await redis.incr(rlKey);
+      await redis.expire(rlKey, 900);
+      return fail('Usuario o contraseña incorrectos', 401);
+    }
+
+    await redis.del(rlKey);
+    if (sess.principal) await ensureMigrated(pr.owner);
+    startSession(sess);
+    return NextResponse.json({ role: 'admin', user: sess.user, owner: sess.owner, principal: sess.principal });
+  } catch (e) {
+    if (String(e.message).includes('SESSION_SECRET')) return fail(e.message, 500);
+    return fail('Error de base de datos: ' + e.message, 500);
+  }
 }

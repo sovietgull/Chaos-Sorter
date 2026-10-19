@@ -103,6 +103,91 @@ function CardPreview({ card, width, wrap, onUnavailable, onLayout }) {
   );
 }
 
+// Gestión de administradores: el principal crea, elimina y restablece; cada administrador cambia su propia contraseña
+function AdminsPanel({ me, users, reload }) {
+  const principal = !!me?.principal;
+  const admins = users.filter((u) => !u.principal);
+  const [newUser, setNewUser] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [oldPass, setOldPass] = useState('');
+  const [myPass, setMyPass] = useState('');
+  const [resetFor, setResetFor] = useState('');
+  const [resetPw, setResetPw] = useState('');
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  async function call(method, body, okText, after) {
+    setBusy(true); setMsg(null);
+    const r = await api('/api/users', method, body);
+    setBusy(false);
+    if (!r.ok) { setMsg({ type: 'bad', text: r.data.error || 'Error' }); return; }
+    setMsg({ type: 'ok', text: okText });
+    after?.();
+    await reload();
+  }
+
+  const create = (e) => {
+    e.preventDefault();
+    call('POST', { username: newUser, password: newPass }, `Administrador "${newUser}" creado.`, () => { setNewUser(''); setNewPass(''); });
+  };
+  const changeMine = (e) => {
+    e.preventDefault();
+    call('PATCH', { oldPassword: oldPass, newPassword: myPass }, 'Contraseña cambiada.', () => { setOldPass(''); setMyPass(''); });
+  };
+  const doReset = (u) =>
+    call('PATCH', { user: u.owner, newPassword: resetPw }, `Contraseña de "${u.name}" restablecida.`, () => { setResetFor(''); setResetPw(''); });
+  function remove(u) {
+    if (!confirm(`¿Eliminar al administrador "${u.name}" y TODO su inventario? Esta acción no se puede deshacer.`)) return;
+    if (prompt(`Para confirmar, escribe el nombre del administrador: ${u.name}`) !== u.name) return;
+    call('DELETE', { user: u.owner }, `Administrador "${u.name}" eliminado junto con su inventario.`);
+  }
+
+  return (
+    <details className="panel">
+      <summary><b>{principal ? 'Administradores' : 'Mi contraseña'}</b></summary>
+      <div style={{ marginTop: 12 }}>
+        {principal ? (
+          <>
+            <p className="small" style={{ marginTop: 0 }}>
+              Cada administrador tiene su propio inventario y binders. Tu contraseña (administrador principal) se cambia en Vercel (variable ADMIN_PASSWORD).
+            </p>
+            <form className="row" onSubmit={create}>
+              <div className="grow"><input placeholder="Usuario nuevo (3–24: letras, números . _ -)" value={newUser} onChange={(e) => setNewUser(e.target.value)} /></div>
+              <div className="grow"><input type="password" autoComplete="new-password" placeholder="Contraseña (mínimo 8 caracteres)" value={newPass} onChange={(e) => setNewPass(e.target.value)} /></div>
+              <button disabled={busy || !newUser.trim() || !newPass}>Crear administrador</button>
+            </form>
+            <div style={{ marginTop: 12 }}>
+              {admins.length === 0 && <div className="small">Aún no hay otros administradores.</div>}
+              {admins.map((u) => (
+                <div key={u.owner} style={{ marginBottom: 8 }}>
+                  <div className="row" style={{ alignItems: 'center' }}>
+                    <div className="grow"><b>{u.name}</b></div>
+                    <button className="ghost small-btn" disabled={busy} onClick={() => { setResetFor(resetFor === u.owner ? '' : u.owner); setResetPw(''); }}>Restablecer contraseña</button>
+                    <button className="danger" disabled={busy} onClick={() => remove(u)}>Eliminar</button>
+                  </div>
+                  {resetFor === u.owner && (
+                    <div className="row" style={{ marginTop: 6 }}>
+                      <div className="grow"><input type="password" autoComplete="new-password" placeholder="Nueva contraseña (mínimo 8 caracteres)" value={resetPw} onChange={(e) => setResetPw(e.target.value)} /></div>
+                      <button disabled={busy || !resetPw} onClick={() => doReset(u)}>Guardar</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <form className="row" onSubmit={changeMine}>
+            <div className="grow"><input type="password" autoComplete="current-password" placeholder="Contraseña actual" value={oldPass} onChange={(e) => setOldPass(e.target.value)} /></div>
+            <div className="grow"><input type="password" autoComplete="new-password" placeholder="Contraseña nueva (mínimo 8 caracteres)" value={myPass} onChange={(e) => setMyPass(e.target.value)} /></div>
+            <button disabled={busy || !oldPass || !myPass}>Cambiar contraseña</button>
+          </form>
+        )}
+        {msg && <div className={`msg ${msg.type}`}>{msg.text}</div>}
+      </div>
+    </details>
+  );
+}
+
 function Login({ onLogin }) {
   const [user, setUser] = useState('');
   const [password, setPassword] = useState('');
@@ -114,7 +199,7 @@ function Login({ onLogin }) {
     setBusy(true); setError('');
     const r = await api('/api/login', 'POST', guest ? { guest: true } : { user, password });
     setBusy(false);
-    if (r.ok) onLogin(r.data.role);
+    if (r.ok) onLogin(r.data);
     else setError(r.data.error || 'No se pudo iniciar sesión');
   }
 
@@ -140,6 +225,9 @@ function Login({ onLogin }) {
 
 export default function Home() {
   const [role, setRole] = useState(undefined); // undefined = cargando, null = sin sesión
+  const [me, setMe] = useState(null); // { user, owner, principal }
+  const [owner, setOwner] = useState(''); // dueño del inventario que se está viendo
+  const [users, setUsers] = useState([]); // administradores
   const [cards, setCards] = useState([]);
   const [boxes, setBoxes] = useState([]);
   const [auto, setAuto] = useState('AA-001'); // binder que se usa si no se indica ninguno
@@ -228,6 +316,7 @@ export default function Home() {
     if (r.status === 401) { setRole(null); return; }
     if (r.ok) {
       setCards(r.data.cards); setBoxes(r.data.boxes);
+      setOwner(r.data.owner || ''); setUsers(r.data.users || []);
       if (r.data.auto) setAuto(r.data.auto);
       setSelected((prev) => {
         const ids = new Set(r.data.cards.map((c) => c.id));
@@ -242,6 +331,7 @@ export default function Home() {
     (async () => {
       const r = await api('/api/session');
       setRole(r.data.role || null);
+      setMe(r.data);
       if (r.data.role) await load();
     })();
   }, [load]);
@@ -288,7 +378,7 @@ export default function Home() {
 
   async function logout() {
     await api('/api/logout', 'POST');
-    setRole(null); setCards([]); setBoxes([]); setSelected({});
+    setRole(null); setMe(null); setUsers([]); setCards([]); setBoxes([]); setSelected({});
   }
 
   async function addCard(e) {
@@ -410,9 +500,10 @@ export default function Home() {
   }
 
   if (role === undefined) return <div className="wrap"><p className="small">Cargando…</p></div>;
-  if (!role) return <Login onLogin={async (r) => { setRole(r); await load(); }} />;
+  if (!role) return <Login onLogin={async (d) => { setRole(d.role); setMe(d); await load(); }} />;
 
   const isAdmin = role === 'admin';
+  const ownerName = users.find((u) => u.owner === owner)?.name || '';
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const curPage = Math.min(page, totalPages);
   const visible = filtered.slice((curPage - 1) * pageSize, curPage * pageSize);
@@ -429,7 +520,8 @@ export default function Home() {
       <header className="top">
         <div>
           <h1>Caos Sorter</h1>
-          <span className={`badge ${isAdmin ? 'admin' : ''}`}>{isAdmin ? 'Administrador' : 'Invitado · solo lectura'}</span>
+          <span className={`badge ${isAdmin ? 'admin' : ''}`}>{isAdmin ? `Administrador${me?.principal ? ' principal' : ''} · ${me?.user || ''}` : 'Invitado · solo lectura'}</span>
+          {ownerName && <div className="small" style={{ marginTop: 4 }}>Inventario de <b>{ownerName}</b></div>}
         </div>
         <button className="ghost" onClick={logout}>Salir</button>
       </header>
@@ -437,6 +529,8 @@ export default function Home() {
       <datalist id="binders-list">
         {boxes.map((b) => <option key={b.code} value={b.code} />)}
       </datalist>
+
+      {isAdmin && <AdminsPanel me={me} users={users} reload={load} />}
 
       {isAdmin && (
         <>

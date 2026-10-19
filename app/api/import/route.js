@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { readRole } from '@/lib/auth';
+import { getSession } from '@/lib/auth';
 import { addMany, binderCounts, clearBinder, isBinderCode, normBinder } from '@/lib/db';
 import { parseImport } from '@/lib/parse';
 
@@ -7,7 +7,10 @@ const MAX_ITEMS = 20000;
 const bad = (error, status = 400) => NextResponse.json({ error }, { status });
 
 export async function POST(req) {
-  if (readRole() !== 'admin') return bad('Solo administradores', 403);
+  // Se importa siempre al inventario propio (el dueño sale de la sesión)
+  const s = await getSession();
+  if (s?.role !== 'admin') return bad('Solo administradores', 403);
+  const owner = s.owner;
   const { content, format, filename, binder, resolutions } = await req.json().catch(() => ({}));
   if (!content || !String(content).trim()) return bad('No hay contenido para importar');
 
@@ -37,7 +40,7 @@ export async function POST(req) {
     // ¿Alguno ya existe en el inventario con cartas?
     let conflicts = [];
     if (codes.length) {
-      const counts = await binderCounts(codes);
+      const counts = await binderCounts(owner, codes);
       conflicts = codes
         .filter((c) => counts[c] > 0)
         .sort()
@@ -57,9 +60,9 @@ export async function POST(req) {
 
     // Sobreescribir: se vacía el binder actual y queda solo lo importado (mismo código)
     const overwritten = conflicts.filter((c) => choice[c.code] === 'overwrite').map((c) => c.code);
-    for (const code of overwritten) await clearBinder(code);
+    for (const code of overwritten) await clearBinder(owner, code);
 
-    const { results, created, repeated, autoBinder } = await addMany(parsed.items, { binder: fixed });
+    const { results, created, repeated, autoBinder } = await addMany(parsed.items, { binder: fixed, owner });
 
     const perBinder = {};
     for (const r of results) perBinder[r.box] = (perBinder[r.box] || 0) + r.added;

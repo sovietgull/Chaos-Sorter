@@ -4,8 +4,11 @@ App Next.js (App Router) lista para Vercel.
 
 - Las cartas se organizan en **binders** con código `AA-001`, `AA-002`… (tras `AA-999` sigue `AB-001`). No hay límite de cartas por binder.
 - Una misma carta puede estar repetida en binders distintos.
-- **Administrador** (usuario/contraseña): agrega, quita e importa JSON / CSV / texto plano.
-- **Invitado** (botón): solo ve la lista y busca.
+- **Administrador principal** (`ADMIN_USER` / `ADMIN_PASSWORD` en Vercel): además crea, elimina y restablece la contraseña de otros administradores desde el panel "Administradores".
+- **Administradores** (creados por el principal): cada uno tiene su **propio inventario y binders** (los códigos pueden repetirse entre usuarios). Agrega, quita e importa solo en el suyo, y puede cambiar su propia contraseña.
+- **Invitado** (botón): solo ve la lista y busca. Por ahora ve el inventario del administrador principal.
+
+Al actualizar a esta versión, el inventario único anterior pasa solo al administrador principal la primera vez que alguien abre la app. Antes de actualizar conviene exportar una copia desde Upstash. Las sesiones anteriores dejan de valer: hay que volver a iniciar sesión una vez.
 
 ## Binders al agregar e importar
 
@@ -19,8 +22,8 @@ App Next.js (App Router) lista para Vercel.
 2. En vercel.com → **Add New → Project** → importa el repo (Framework: Next.js, sin cambiar nada).
 3. En el proyecto: **Storage → Create / Connect Database → Upstash Redis** (Marketplace). Vercel agrega `KV_REST_API_URL` y `KV_REST_API_TOKEN` automáticamente.
 4. En **Settings → Environment Variables** agrega:
-   - `ADMIN_USER` – tu usuario
-   - `ADMIN_PASSWORD` – tu contraseña
+   - `ADMIN_USER` – usuario del administrador principal
+   - `ADMIN_PASSWORD` – contraseña del administrador principal
    - `SESSION_SECRET` – texto aleatorio largo (`openssl rand -hex 32`)
 5. **Deployments → Redeploy** para que tome las variables.
 
