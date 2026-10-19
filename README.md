@@ -6,7 +6,11 @@ App Next.js (App Router) lista para Vercel.
 - Una misma carta puede estar repetida en binders distintos.
 - **Administrador principal** (`ADMIN_USER` / `ADMIN_PASSWORD` en Vercel): además crea, elimina y restablece la contraseña de otros administradores desde el panel "Administradores".
 - **Administradores** (creados por el principal): cada uno tiene su **propio inventario y binders** (los códigos pueden repetirse entre usuarios). Agrega, quita e importa solo en el suyo, y puede cambiar su propia contraseña.
-- **Invitado** (botón): solo ve la lista y busca. Por ahora ve el inventario del administrador principal.
+- **Invitado** (botón): solo ve y busca. Al entrar ve el inventario unido de todos los administradores.
+
+## Ver inventarios
+
+Junto al filtro de binders hay un selector de inventario: **Todos (unido)**, el de cada administrador y, para los administradores, **Mi inventario**. En la vista unida aparece la columna **Propietario** y el filtro de binders se muestra como "Propietario · AA-001". La búsqueda siempre abarca todos los inventarios: al empezar a escribir se quita el filtro de propietario. Cualquiera puede ver cualquier inventario, pero cada administrador solo puede agregar, importar y quitar cartas en el suyo.
 
 Al actualizar a esta versión, el inventario único anterior pasa solo al administrador principal la primera vez que alguien abre la app. Antes de actualizar conviene exportar una copia desde Upstash. Las sesiones anteriores dejan de valer: hay que volver a iniciar sesión una vez.
 

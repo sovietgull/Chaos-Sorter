@@ -73,7 +73,7 @@ function CardPreview({ card, width, wrap, onUnavailable, onLayout }) {
       else onUnavailable();
     });
     return () => { live = false; };
-  }, [card.id]);
+  }, [card.uid]);
 
   useEffect(() => { onLayout?.(); });
 
@@ -226,11 +226,11 @@ function Login({ onLogin }) {
 export default function Home() {
   const [role, setRole] = useState(undefined); // undefined = cargando, null = sin sesión
   const [me, setMe] = useState(null); // { user, owner, principal }
-  const [owner, setOwner] = useState(''); // dueño del inventario que se está viendo
+  const [view, setView] = useState(null); // inventario que se ve: null = el predeterminado, 'all' = unido, o el dueño
   const [users, setUsers] = useState([]); // administradores
   const [cards, setCards] = useState([]);
   const [boxes, setBoxes] = useState([]);
-  const [auto, setAuto] = useState('AA-001'); // binder que se usa si no se indica ninguno
+  const [autos, setAutos] = useState({}); // dueño -> binder que se usa si no se indica ninguno
   const [query, setQuery] = useState('');
   const [boxFilter, setBoxFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -309,17 +309,16 @@ export default function Home() {
     window.addEventListener('scroll', h, { passive: true });
     return () => window.removeEventListener('scroll', h);
   }, []);
-  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter]);
+  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter, effView]);
 
   const load = useCallback(async () => {
     const r = await api('/api/cards');
     if (r.status === 401) { setRole(null); return; }
     if (r.ok) {
       setCards(r.data.cards); setBoxes(r.data.boxes);
-      setOwner(r.data.owner || ''); setUsers(r.data.users || []);
-      if (r.data.auto) setAuto(r.data.auto);
+      setAutos(r.data.autos || {}); setUsers(r.data.users || []);
       setSelected((prev) => {
-        const ids = new Set(r.data.cards.map((c) => c.id));
+        const ids = new Set(r.data.cards.map((c) => c.uid));
         const next = {};
         for (const k of Object.keys(prev)) if (ids.has(k)) next[k] = true;
         return next;
@@ -336,10 +335,19 @@ export default function Home() {
     })();
   }, [load]);
 
-  // nombre -> lista de { binder, copias } (una carta puede estar en varios binders)
+  // `cards` y `boxes` contienen los inventarios de TODOS los administradores (cada fila con su propietario).
+  const meOwner = role === 'admin' ? me?.owner || '' : '';
+  const isMine = (c) => !!meOwner && c.owner === meOwner;
+  // Inventario que se ve: el elegido; por defecto, el propio (administrador) o el unido (invitado)
+  const effView = view && (view === 'all' || users.some((u) => u.owner === view)) ? view : meOwner || 'all';
+  const myCards = useMemo(() => cards.filter((c) => c.owner === meOwner), [cards, meOwner]);
+  const myBoxes = useMemo(() => boxes.filter((b) => b.owner === meOwner), [boxes, meOwner]);
+  const auto = autos[meOwner] || 'AA-001';
+
+  // nombre -> lista de { binder, copias } en MI inventario (una carta puede estar en varios binders)
   const byName = useMemo(() => {
     const m = new Map();
-    for (const c of cards) {
+    for (const c of myCards) {
       const k = norm(c.name);
       const list = m.get(k) || [];
       const f = list.find((x) => x.box === c.box);
@@ -348,8 +356,8 @@ export default function Home() {
       m.set(k, list);
     }
     return m;
-  }, [cards]);
-  const counts = useMemo(() => Object.fromEntries(boxes.map((b) => [b.code, b.count])), [boxes]);
+  }, [myCards]);
+  const counts = useMemo(() => Object.fromEntries(myBoxes.map((b) => [b.code, b.count])), [myBoxes]);
 
   // Lo escrito en "Agregar carta" se lee con el mismo formato del texto plano
   const parsed = useMemo(() => {
@@ -365,20 +373,45 @@ export default function Home() {
 
   const importBinderOk = !importBinder.trim() || BINDER_RE.test(importBinder.trim());
 
+  // El filtro de binder tiene la forma "dueño|AA-001" (los códigos pueden repetirse entre administradores)
   const filtered = useMemo(() => {
     const q = norm(query);
+    const [fo, fc] = boxFilter ? boxFilter.split('|') : ['', ''];
     return cards.filter(
       (c) =>
+        (effView === 'all' || c.owner === effView) &&
         (!q || [c.name, c.set, c.setName].some((v) => v && norm(String(v)).includes(q))) &&
-        (!boxFilter || c.box === boxFilter)
+        (!boxFilter || (c.owner === fo && c.box === fc))
     );
-  }, [cards, query, boxFilter]);
+  }, [cards, query, boxFilter, effView]);
 
-  const totalCopies = useMemo(() => cards.reduce((a, c) => a + c.qty, 0), [cards]);
+  const scoped = useMemo(() => (effView === 'all' ? cards : cards.filter((c) => c.owner === effView)), [cards, effView]);
+  const totalCopies = useMemo(() => scoped.reduce((a, c) => a + c.qty, 0), [scoped]);
+  const copiesByOwner = useMemo(() => {
+    const m = {};
+    for (const c of cards) m[c.owner] = (m[c.owner] || 0) + c.qty;
+    return m;
+  }, [cards]);
+  const scopedBinders = useMemo(() => {
+    const idx = Object.fromEntries(users.map((u, i) => [u.owner, i]));
+    return boxes
+      .filter((b) => b.count > 0 && (effView === 'all' || b.owner === effView))
+      .sort((a, b) => (idx[a.owner] ?? 0) - (idx[b.owner] ?? 0) || a.code.localeCompare(b.code));
+  }, [boxes, users, effView]);
+
+  function changeView(v) {
+    setView(v); setBoxFilter(''); setSelected({}); setPage(1);
+  }
+  // Al empezar a buscar, la búsqueda abarca todos los inventarios: se quita el filtro de propietario
+  function onSearch(e) {
+    const v = e.target.value;
+    if (!query.trim() && v.trim() && effView !== 'all') changeView('all');
+    setQuery(v); setPage(1);
+  }
 
   async function logout() {
     await api('/api/logout', 'POST');
-    setRole(null); setMe(null); setUsers([]); setCards([]); setBoxes([]); setSelected({});
+    setRole(null); setMe(null); setUsers([]); setCards([]); setBoxes([]); setAutos({}); setView(null); setSelected({});
   }
 
   async function addCard(e) {
@@ -408,28 +441,25 @@ export default function Home() {
     await load();
   }
 
-  const selectedIds = Object.keys(selected);
-  const allSelected = filtered.length > 0 && filtered.every((c) => selected[c.id]);
+  const selectedIds = Object.keys(selected).filter((k) => selected[k]);
+  const mineFiltered = filtered.filter(isMine);
+  const allSelected = mineFiltered.length > 0 && mineFiltered.every((c) => selected[c.uid]);
 
   function toggleAll() {
-    if (allSelected) {
-      const next = { ...selected };
-      for (const c of filtered) delete next[c.id];
-      setSelected(next);
-    } else {
-      const next = { ...selected };
-      for (const c of filtered) next[c.id] = true;
-      setSelected(next);
-    }
+    const next = { ...selected };
+    if (allSelected) for (const c of mineFiltered) delete next[c.uid];
+    else for (const c of mineFiltered) next[c.uid] = true;
+    setSelected(next);
   }
 
   async function bulkDelete() {
     if (!selectedIds.length) return;
-    const copies = cards.filter((c) => selected[c.id]).reduce((a, c) => a + c.qty, 0);
-    const n = selectedIds.length;
+    const mine = cards.filter((c) => selected[c.uid] && isMine(c));
+    const copies = mine.reduce((a, c) => a + c.qty, 0);
+    const n = mine.length;
     if (!confirm(`¿Eliminar ${n} ${n === 1 ? 'carta' : 'cartas'} (${copias(copies)} en total) del inventario? Esta acción no se puede deshacer.`)) return;
     setBusy(true);
-    const r = await api('/api/cards', 'DELETE', { ids: selectedIds });
+    const r = await api('/api/cards', 'DELETE', { ids: mine.map((c) => c.id) });
     setBusy(false);
     if (!r.ok) alert(r.data.error || 'Error al eliminar');
     else setSelected({});
@@ -503,7 +533,7 @@ export default function Home() {
   if (!role) return <Login onLogin={async (d) => { setRole(d.role); setMe(d); await load(); }} />;
 
   const isAdmin = role === 'admin';
-  const ownerName = users.find((u) => u.owner === owner)?.name || '';
+  const ownerName = (o) => users.find((u) => u.owner === o)?.name || o;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const curPage = Math.min(page, totalPages);
   const visible = filtered.slice((curPage - 1) * pageSize, curPage * pageSize);
@@ -521,13 +551,12 @@ export default function Home() {
         <div>
           <h1>Caos Sorter</h1>
           <span className={`badge ${isAdmin ? 'admin' : ''}`}>{isAdmin ? `Administrador${me?.principal ? ' principal' : ''} · ${me?.user || ''}` : 'Invitado · solo lectura'}</span>
-          {ownerName && <div className="small" style={{ marginTop: 4 }}>Inventario de <b>{ownerName}</b></div>}
         </div>
         <button className="ghost" onClick={logout}>Salir</button>
       </header>
 
       <datalist id="binders-list">
-        {boxes.map((b) => <option key={b.code} value={b.code} />)}
+        {myBoxes.map((b) => <option key={b.code} value={b.code} />)}
       </datalist>
 
       {isAdmin && <AdminsPanel me={me} users={users} reload={load} />}
@@ -647,22 +676,36 @@ export default function Home() {
       <div className="panel" id="inventario">
         <h2>Inventario</h2>
         <div className="stats">
-          <span><b>{cards.length}</b> cartas distintas</span>
+          <span><b>{scoped.length}</b> cartas distintas</span>
           <span><b>{totalCopies}</b> copias</span>
-          <span><b>{boxes.filter((b) => b.count > 0).length}</b> binders</span>
+          <span><b>{scopedBinders.length}</b> binders</span>
         </div>
         <div className="row" style={{ marginBottom: 12 }}>
-          <div className="grow"><input placeholder="Buscar por carta o set…" value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} /></div>
-          <div style={{ width: 200 }}>
+          <div className="grow"><input placeholder="Buscar por carta o set… (en todos los inventarios)" value={query} onChange={onSearch} /></div>
+          <div style={{ width: 230 }}>
+            <select value={effView} onChange={(e) => changeView(e.target.value)} title="Inventario que se muestra">
+              <option value="all">Todos (unido)</option>
+              {users.map((u) => (
+                <option key={u.owner} value={u.owner}>
+                  {u.owner === meOwner ? `Mi inventario · ${u.name}` : u.name} ({copiesByOwner[u.owner] || 0})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div style={{ width: 230 }}>
             <select value={boxFilter} onChange={(e) => { setBoxFilter(e.target.value); setPage(1); }}>
               <option value="">Todos los binders</option>
-              {boxes.filter((b) => b.count > 0).map((b) => <option key={b.code} value={b.code}>{b.code} ({b.count})</option>)}
+              {scopedBinders.map((b) => (
+                <option key={b.owner + '|' + b.code} value={b.owner + '|' + b.code}>
+                  {effView === 'all' ? `${ownerName(b.owner)} · ${b.code}` : b.code} ({b.count})
+                </option>
+              ))}
             </select>
           </div>
         </div>
 
         {filtered.length === 0 ? (
-          <div className="empty">{cards.length === 0 ? 'Aún no hay cartas.' : 'Ninguna carta coincide con la búsqueda.'}</div>
+          <div className="empty">{scoped.length === 0 ? 'Este inventario aún no tiene cartas.' : 'Ninguna carta coincide con la búsqueda.'}</div>
         ) : (
           <>
           {isAdmin && selectedIds.length > 0 && (
@@ -677,23 +720,25 @@ export default function Home() {
             <table className="cards">
               <thead>
                 <tr>
-                  {isAdmin && <th className="chk"><input type="checkbox" title="Seleccionar todas las que se ven con el filtro actual" checked={allSelected} onChange={toggleAll} /></th>}
-                  <th>Carta</th><th>Binder</th><th>Copias</th><th>Set</th><th>N°</th><th>Foil</th>
+                  {isAdmin && <th className="chk"><input type="checkbox" title="Seleccionar todas mis cartas que se ven con el filtro actual" checked={allSelected} disabled={mineFiltered.length === 0} onChange={toggleAll} /></th>}
+                  <th>Carta</th>{effView === 'all' && <th>Propietario</th>}<th>Binder</th><th>Copias</th><th>Set</th><th>N°</th><th>Foil</th>
                   <th>Rareza</th><th>Estado</th><th>Idioma</th><th>Precio</th>{isAdmin && <th></th>}
                 </tr>
               </thead>
               <tbody>
                 {visible.map((c) => (
-                  <Fragment key={c.id}>
+                  <Fragment key={c.uid}>
                     <tr
-                      className={selected[c.id] ? 'sel' : ''}
+                      className={selected[c.uid] ? 'sel' : ''}
                       onMouseEnter={!isAdmin && !touch ? (e) => hoverStart(e, c) : undefined}
                       onMouseMove={!isAdmin && !touch ? hoverMove : undefined}
                       onMouseLeave={!isAdmin && !touch ? hoverEnd : undefined}
                     >
                       {isAdmin && (
                         <td className="chk">
-                          <input type="checkbox" checked={!!selected[c.id]} onChange={() => setSelected({ ...selected, [c.id]: !selected[c.id] })} />
+                          {isMine(c) && (
+                            <input type="checkbox" checked={!!selected[c.uid]} onChange={() => setSelected({ ...selected, [c.uid]: !selected[c.uid] })} />
+                          )}
                         </td>
                       )}
                       <td>
@@ -706,11 +751,12 @@ export default function Home() {
                           </button>
                         ) : c.name}
                         {hasDetail(c) && (
-                          <button className="link" title="Más datos" onClick={() => setOpen({ ...open, [c.id]: !open[c.id] })}>
-                            {open[c.id] ? '▾' : '▸'}
+                          <button className="link" title="Más datos" onClick={() => setOpen({ ...open, [c.uid]: !open[c.uid] })}>
+                            {open[c.uid] ? '▾' : '▸'}
                           </button>
                         )}
                       </td>
+                      {effView === 'all' && <td className="nw">{ownerName(c.owner)}</td>}
                       <td className="box">{c.box}</td>
                       <td>{c.qty}</td>
                       <td className="nw" title={c.setName || ''}>{c.set || ''}</td>
@@ -722,14 +768,14 @@ export default function Home() {
                       <td className="nw">{money(c)}</td>
                       {isAdmin && (
                         <td className="act">
-                          {c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
-                          <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>
+                          {isMine(c) && c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
+                          {isMine(c) && <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>}
                         </td>
                       )}
                     </tr>
-                    {open[c.id] && (
+                    {open[c.uid] && (
                       <tr className="detail">
-                        <td colSpan={isAdmin ? 12 : 10}>
+                        <td colSpan={10 + (isAdmin ? 2 : 0) + (effView === 'all' ? 1 : 0)}>
                           {c.setName && <span>Set: <b>{c.setName}</b></span>}
                           {c.added && <span>Agregada: <b>{c.added}</b></span>}
                           {c.manaboxId && <span>ManaBox ID: <b>{c.manaboxId}</b></span>}
@@ -761,7 +807,7 @@ export default function Home() {
             transition: 'transform .06s linear', willChange: 'transform',
           }}
         >
-          {tip && <CardPreview key={tip.id} card={tip} width={260} onUnavailable={() => setTip(null)} onLayout={placeTip} />}
+          {tip && <CardPreview key={tip.uid} card={tip} width={260} onUnavailable={() => setTip(null)} onLayout={placeTip} />}
         </div>
       )}
 
@@ -779,7 +825,7 @@ export default function Home() {
           </button>
           <div onClick={(e) => e.stopPropagation()} style={{ margin: 'auto' }}>
             <CardPreview
-              key={modalCard.id}
+              key={modalCard.uid}
               card={modalCard}
               width={Math.min(300, window.innerWidth - 48)}
               wrap

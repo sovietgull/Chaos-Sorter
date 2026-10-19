@@ -6,18 +6,34 @@ import { listUsers, principal } from '@/lib/users';
 
 const deny = (status, error) => NextResponse.json({ error }, { status });
 
-export async function GET(req) {
+// Devuelve los inventarios de TODOS los administradores (cada carta con su propietario).
+// Cualquier sesión puede verlos; solo se puede modificar el propio (ver POST y DELETE).
+export async function GET() {
   const s = await getSession();
   if (!s) return deny(401, 'No autenticado');
   try {
     await ensureMigrated(principal().owner);
     const users = await listUsers();
-    // Cualquiera puede VER cualquier inventario (?owner=). Por defecto: el propio; el invitado ve el del principal.
-    const wanted = new URL(req.url).searchParams.get('owner');
-    const owner = users.some((u) => u.owner === wanted)
-      ? wanted
-      : s.role === 'admin' ? s.owner : principal().owner;
-    return NextResponse.json({ ...(await listAll(owner)), owner, users, me: s.owner || null });
+    const lists = await Promise.all(users.map((u) => listAll(u.owner)));
+    const rank = {};
+    const cards = [];
+    const boxes = [];
+    const autos = {};
+    users.forEach((u, i) => {
+      rank[u.owner] = i;
+      for (const c of lists[i].cards) cards.push({ ...c, owner: u.owner, uid: `${u.owner}::${c.id}` });
+      for (const b of lists[i].boxes) boxes.push({ ...b, owner: u.owner });
+      autos[u.owner] = lists[i].auto;
+    });
+    cards.sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }) ||
+        String(a.set || '').localeCompare(String(b.set || '')) ||
+        String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true }) ||
+        rank[a.owner] - rank[b.owner] ||
+        String(a.box || '').localeCompare(String(b.box || ''))
+    );
+    return NextResponse.json({ cards, boxes, autos, users, me: s.owner || null });
   } catch (e) {
     return deny(500, 'Error de base de datos: ' + e.message);
   }
