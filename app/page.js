@@ -40,7 +40,9 @@ function SortHead({ label, active, dir, onClick }) {
       title="Ordenar (clic para alternar ascendente / descendente)"
       style={{ background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', fontWeight: 'inherit', color: active ? 'var(--text)' : 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', cursor: 'pointer' }}
     >
-      {label}{active ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}
+      {label}
+      {/* ↕ indica que la columna se puede ordenar; ▲ ascendente, ▼ descendente */}
+      <span style={{ marginLeft: 5, opacity: active ? 1 : 0.45 }}>{active ? (dir === 'asc' ? '▲' : '▼') : '↕'}</span>
     </button>
   );
 }
@@ -314,7 +316,6 @@ export default function Home() {
   const [pageSize, setPageSize] = useState(50);
   const [sort, setSort] = useState({ key: null, dir: 'asc' }); // orden por Carta o Precio (null = orden por defecto)
   const [typeFilter, setTypeFilter] = useState(''); // '' = todos; 'Creature', 'Land', ... o '__none'
-  const [showTypeFilter, setShowTypeFilter] = useState(false);
   const [open, setOpen] = useState({});
   const [selected, setSelected] = useState({});
 
@@ -672,7 +673,8 @@ export default function Home() {
       </header>
 
       <datalist id="binders-list">
-        {myBoxes.map((b) => <option key={b.code} value={b.code} />)}
+        {/* Solo se sugieren binders con el formato AA-001 (se ocultan códigos antiguos como A-001) */}
+        {myBoxes.filter((b) => BINDER_RE.test(b.code)).map((b) => <option key={b.code} value={b.code} />)}
       </datalist>
 
       {isAdmin && <AdminsPanel me={me} users={users} reload={load} />}
@@ -840,26 +842,26 @@ export default function Home() {
                   <th><SortHead label="Carta" active={sort.key === 'name'} dir={sort.dir} onClick={() => toggleSort('name')} /></th>
                   {effView === 'all' && <th>Propietario</th>}<th>Binder</th><th>Copias</th><th>Set</th><th>N°</th>
                   <th>
-                    <button
-                      onClick={() => setShowTypeFilter((v) => !v)}
-                      title="Mostrar u ocultar el filtro por tipo"
-                      style={{ background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', fontWeight: 'inherit', color: typeFilter ? 'var(--accent2)' : 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', cursor: 'pointer' }}
+                    {/* El encabezado ES la lista de filtro: un solo clic para elegir el tipo */}
+                    <select
+                      value={typeFilter}
+                      onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+                      aria-label="Filtrar por tipo de carta"
+                      title="Filtrar por tipo de carta"
+                      style={{
+                        width: 'auto', padding: 0, margin: 0, border: 0, background: 'transparent', borderRadius: 0,
+                        font: 'inherit', fontWeight: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit',
+                        color: typeFilter ? 'var(--accent2)' : 'inherit', cursor: 'pointer',
+                      }}
                     >
-                      Tipo {typeFilter ? '●' : '▾'}
-                    </button>
-                    {showTypeFilter && (
-                      <div style={{ textTransform: 'none', letterSpacing: 'normal', marginTop: 4 }}>
-                        <select
-                          value={typeFilter}
-                          onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
-                          style={{ width: 'auto', padding: '4px 8px', fontSize: '.85rem' }}
-                        >
-                          <option value="">Todos los tipos</option>
-                          {typeOptions.types.map((t) => <option key={t} value={t}>{t}</option>)}
-                          {typeOptions.none && <option value="__none">Sin tipo</option>}
-                        </select>
-                      </div>
-                    )}
+                      <option value="" style={{ background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' }}>Tipo</option>
+                      {typeOptions.types.map((t) => (
+                        <option key={t} value={t} style={{ background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' }}>{t}</option>
+                      ))}
+                      {typeOptions.none && (
+                        <option value="__none" style={{ background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' }}>Sin tipo</option>
+                      )}
+                    </select>
                   </th>
                   <th><SortHead label="Precio" active={sort.key === 'price'} dir={sort.dir} onClick={() => toggleSort('price')} /></th>{isAdmin && <th></th>}
                 </tr>
