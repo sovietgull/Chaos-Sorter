@@ -22,7 +22,7 @@ Al actualizar a esta versión, el inventario único anterior pasa solo al admini
 
 ## Imágenes y reversos de cartas
 
-Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. Si hay cartas sin ese dato (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar reversos** del panel desplegable de administradores.
+Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores.
 
 ## Despliegue en Vercel
 

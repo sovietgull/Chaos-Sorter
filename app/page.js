@@ -17,7 +17,33 @@ const label = (v) => (v ? String(v).replace(/_/g, ' ') : '');
 const money = (c) => (c.price ? `${c.price}${c.currency ? ' ' + c.currency : ''}` : '');
 const copias = (n) => `${n} ${n === 1 ? 'copia' : 'copias'}`;
 const hasDetail = (c) =>
-  !!(c.setName || c.scryfallId || c.manaboxId || c.misprint || c.altered || c.signed || c.proxy || c.added);
+  !!(c.setName || c.scryfallId || c.manaboxId || c.misprint || c.altered || c.signed || c.proxy || c.added ||
+    c.foil || c.rarity || c.condition || c.language || c.type);
+
+// Tipo de carta que se muestra: solo el texto antes de "—" (sin subtipos). Ej. "Legendary Creature — Elf Druid" -> "Legendary Creature".
+// En cartas de doble cara o partidas se toma cada cara: "Creature — A // Creature — B" -> "Creature".
+const mainType = (t) =>
+  String(t || '')
+    .split(' // ')
+    .map((part) => part.split('—')[0].trim())
+    .filter((part, i, arr) => part && arr.indexOf(part) === i)
+    .join(' // ');
+const TYPE_ORDER = ['Creature', 'Land', 'Artifact', 'Enchantment', 'Instant', 'Sorcery', 'Planeswalker', 'Battle', 'Kindred', 'Tribal'];
+const typeWords = (c) => mainType(c.type).split(/[\s/]+/).filter(Boolean);
+const hasType = (c, f) => (f === '__none' ? typeWords(c).length === 0 : typeWords(c).includes(f));
+
+// Encabezado de columna con orden ascendente / descendente
+function SortHead({ label, active, dir, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      title="Ordenar (clic para alternar ascendente / descendente)"
+      style={{ background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', fontWeight: 'inherit', color: active ? 'var(--text)' : 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', cursor: 'pointer' }}
+    >
+      {label}{active ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}
+    </button>
+  );
+}
 
 async function api(path, method = 'GET', body) {
   const res = await fetch(path, {
@@ -153,13 +179,13 @@ function AdminsPanel({ me, users, reload }) {
     let done = 0;
     for (let i = 0; i < 40; i++) {
       const r = await api('/api/backfill', 'POST');
-      if (!r.ok) { setMsg({ type: 'bad', text: r.data.error || 'Error al actualizar los reversos' }); setBusy(false); return; }
+      if (!r.ok) { setMsg({ type: 'bad', text: r.data.error || 'Error al actualizar los datos de las cartas' }); setBusy(false); return; }
       done += r.data.updated;
       if (r.data.remaining === 0) {
         setMsg({ type: 'ok', text: done ? `Listo: se revisaron ${done} cartas.` : 'No había cartas por revisar.' });
         break;
       }
-      setMsg({ type: 'ok', text: `Actualizando reversos… ${done} revisadas, quedan ${r.data.remaining}.` });
+      setMsg({ type: 'ok', text: `Actualizando datos… ${done} revisadas, quedan ${r.data.remaining}.` });
       if (r.data.updated === 0) {
         setMsg({ type: 'warn', text: `No se pudo continuar${r.data.stopped ? ` (${r.data.stopped})` : ''}. Quedan ${r.data.remaining} cartas; inténtalo más tarde.` });
         break;
@@ -227,10 +253,10 @@ function AdminsPanel({ me, users, reload }) {
         )}
         <div style={{ marginTop: 14 }}>
           <div className="small" style={{ marginBottom: 6 }}>
-            Reversos de cartas de doble cara: las cartas nuevas se revisan solas al agregarlas o importarlas. Este botón revisa las que ya estaban guardadas.
+            Reverso y tipo de las cartas: las cartas nuevas se completan solas al agregarlas o importarlas. Este botón completa las que ya estaban guardadas.
           </div>
           <button className="ghost small-btn" disabled={busy} onClick={backfill}>
-            Actualizar reversos{principal ? ' (todos los inventarios)' : ''}
+            Actualizar datos de cartas{principal ? ' (todos los inventarios)' : ''}
           </button>
         </div>
         {msg && <div className={`msg ${msg.type}`}>{msg.text}</div>}
@@ -286,6 +312,9 @@ export default function Home() {
   const [boxFilter, setBoxFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [sort, setSort] = useState({ key: null, dir: 'asc' }); // orden por Carta o Precio (null = orden por defecto)
+  const [typeFilter, setTypeFilter] = useState(''); // '' = todos; 'Creature', 'Land', ... o '__none'
+  const [showTypeFilter, setShowTypeFilter] = useState(false);
   const [open, setOpen] = useState({});
   const [selected, setSelected] = useState({});
 
@@ -430,27 +459,60 @@ export default function Home() {
   const filtered = useMemo(() => {
     const q = norm(query);
     const [fo, fc] = boxFilter ? boxFilter.split('|') : ['', ''];
-    return cards.filter(
+    const list = cards.filter(
       (c) =>
         (effView === 'all' || c.owner === effView) &&
         (!q || [c.name, c.set, c.setName].some((v) => v && norm(String(v)).includes(q))) &&
-        (!boxFilter || (c.owner === fo && c.box === fc))
+        (!boxFilter || (c.owner === fo && c.box === fc)) &&
+        (!typeFilter || hasType(c, typeFilter))
     );
-  }, [cards, query, boxFilter, effView]);
+    const nameCmp = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+    const d = sort.dir === 'desc' ? -1 : 1;
+    if (sort.key === 'name') {
+      list.sort(
+        (a, b) =>
+          d * nameCmp(a, b) ||
+          String(a.set || '').localeCompare(String(b.set || '')) ||
+          String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true })
+      );
+    } else if (sort.key === 'price') {
+      // Las cartas sin precio quedan siempre al final
+      list.sort((a, b) => {
+        const pa = parseFloat(a.price), pb = parseFloat(b.price);
+        const na = Number.isNaN(pa), nb = Number.isNaN(pb);
+        if (na && nb) return nameCmp(a, b);
+        if (na) return 1;
+        if (nb) return -1;
+        return d * (pa - pb) || nameCmp(a, b);
+      });
+    }
+    return list;
+  }, [cards, query, boxFilter, effView, typeFilter, sort]);
 
   const scoped = useMemo(() => (effView === 'all' ? cards : cards.filter((c) => c.owner === effView)), [cards, effView]);
   const totalCopies = useMemo(() => scoped.reduce((a, c) => a + c.qty, 0), [scoped]);
-  const copiesByOwner = useMemo(() => {
-    const m = {};
-    for (const c of cards) m[c.owner] = (m[c.owner] || 0) + c.qty;
-    return m;
-  }, [cards]);
+  // Tipos que existen en el inventario que se ve (para el filtro de la columna Tipo)
+  const typeOptions = useMemo(() => {
+    const set = new Set();
+    let none = false;
+    for (const c of scoped) {
+      const w = typeWords(c);
+      if (!w.length) none = true;
+      w.forEach((x) => set.add(x));
+    }
+    return { types: TYPE_ORDER.filter((t) => set.has(t)), none };
+  }, [scoped]);
   const scopedBinders = useMemo(() => {
     const idx = Object.fromEntries(users.map((u, i) => [u.owner, i]));
     return boxes
       .filter((b) => b.count > 0 && (effView === 'all' || b.owner === effView))
       .sort((a, b) => (idx[a.owner] ?? 0) - (idx[b.owner] ?? 0) || a.code.localeCompare(b.code));
   }, [boxes, users, effView]);
+
+  function toggleSort(key) {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+    setPage(1);
+  }
 
   function changeView(v) {
     setView(v); setBoxFilter(''); setSelected({}); setPage(1);
@@ -554,7 +616,7 @@ export default function Home() {
     const extra = [
       d.overwritten?.length ? `Sobreescritos: ${d.overwritten.join(', ')}.` : '',
       d.autoBinder ? `Sin binder indicado: se usó ${d.autoBinder} (el más vacío).` : '',
-      d.pendingBack ? `${d.pendingBack} cartas quedaron sin revisar su reverso: usa "Actualizar reversos" en el panel superior.` : '',
+      d.pendingBack ? `${d.pendingBack} cartas quedaron sin completar su reverso y tipo: usa "Actualizar datos de cartas" en el panel superior.` : '',
       binderText ? `Binders: ${binderText}.` : '',
     ].filter(Boolean).join(' ');
     setImportMsg({
@@ -624,7 +686,7 @@ export default function Home() {
               <div style={{ width: 200 }}>
                 <input
                   list="binders-list"
-                  placeholder="Binder (vacío = automático)"
+                  placeholder="Binder"
                   value={newBinder}
                   onChange={(e) => setNewBinder(e.target.value.toUpperCase())}
                 />
@@ -664,7 +726,7 @@ export default function Home() {
               <div className="grow"><input type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" onChange={onFile} /></div>
               <div style={{ width: 160 }}>
                 <select value={importFormat} onChange={(e) => { setImportFormat(e.target.value); resetImportState(); }}>
-                  <option value="auto">Formato: automático</option>
+                  <option value="auto">Formato: auto</option>
                   <option value="json">JSON</option>
                   <option value="csv">CSV</option>
                   <option value="txt">Texto plano</option>
@@ -673,7 +735,7 @@ export default function Home() {
               <div style={{ width: 200 }}>
                 <input
                   list="binders-list"
-                  placeholder="Binder (vacío = automático)"
+                  placeholder="Binder"
                   value={importBinder}
                   onChange={(e) => { setImportBinder(e.target.value.toUpperCase()); resetImportState(); }}
                 />
@@ -738,10 +800,10 @@ export default function Home() {
           <div className="grow"><input placeholder="Buscar por carta o set… (en todos los inventarios)" value={query} onChange={onSearch} /></div>
           <div style={{ width: 230 }}>
             <select value={effView} onChange={(e) => changeView(e.target.value)} title="Inventario que se muestra">
-              <option value="all">Todos (unido)</option>
+              <option value="all">Todos</option>
               {users.map((u) => (
                 <option key={u.owner} value={u.owner}>
-                  {u.owner === meOwner ? `Mi inventario · ${u.name}` : u.name} ({copiesByOwner[u.owner] || 0})
+                  {u.owner === meOwner ? `Mi inventario · ${u.name}` : u.name}
                 </option>
               ))}
             </select>
@@ -751,7 +813,7 @@ export default function Home() {
               <option value="">Todos los binders</option>
               {scopedBinders.map((b) => (
                 <option key={b.owner + '|' + b.code} value={b.owner + '|' + b.code}>
-                  {effView === 'all' ? `${ownerName(b.owner)} · ${b.code}` : b.code} ({b.count})
+                  {effView === 'all' ? `${ownerName(b.owner)} · ${b.code}` : b.code}
                 </option>
               ))}
             </select>
@@ -775,8 +837,31 @@ export default function Home() {
               <thead>
                 <tr>
                   {isAdmin && <th className="chk"><input type="checkbox" title="Seleccionar todas mis cartas que se ven con el filtro actual" checked={allSelected} disabled={mineFiltered.length === 0} onChange={toggleAll} /></th>}
-                  <th>Carta</th>{effView === 'all' && <th>Propietario</th>}<th>Binder</th><th>Copias</th><th>Set</th><th>N°</th><th>Foil</th>
-                  <th>Rareza</th><th>Estado</th><th>Idioma</th><th>Precio</th>{isAdmin && <th></th>}
+                  <th><SortHead label="Carta" active={sort.key === 'name'} dir={sort.dir} onClick={() => toggleSort('name')} /></th>
+                  {effView === 'all' && <th>Propietario</th>}<th>Binder</th><th>Copias</th><th>Set</th><th>N°</th>
+                  <th>
+                    <button
+                      onClick={() => setShowTypeFilter((v) => !v)}
+                      title="Mostrar u ocultar el filtro por tipo"
+                      style={{ background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', fontWeight: 'inherit', color: typeFilter ? 'var(--accent2)' : 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', cursor: 'pointer' }}
+                    >
+                      Tipo {typeFilter ? '●' : '▾'}
+                    </button>
+                    {showTypeFilter && (
+                      <div style={{ textTransform: 'none', letterSpacing: 'normal', marginTop: 4 }}>
+                        <select
+                          value={typeFilter}
+                          onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+                          style={{ width: 'auto', padding: '4px 8px', fontSize: '.85rem' }}
+                        >
+                          <option value="">Todos los tipos</option>
+                          {typeOptions.types.map((t) => <option key={t} value={t}>{t}</option>)}
+                          {typeOptions.none && <option value="__none">Sin tipo</option>}
+                        </select>
+                      </div>
+                    )}
+                  </th>
+                  <th><SortHead label="Precio" active={sort.key === 'price'} dir={sort.dir} onClick={() => toggleSort('price')} /></th>{isAdmin && <th></th>}
                 </tr>
               </thead>
               <tbody>
@@ -815,10 +900,7 @@ export default function Home() {
                       <td>{c.qty}</td>
                       <td className="nw" title={c.setName || ''}>{c.set || ''}</td>
                       <td className="nw">{c.number || ''}</td>
-                      <td>{c.foil ? <span className="tag">{c.foil}</span> : ''}</td>
-                      <td className="cap">{c.rarity || ''}</td>
-                      <td className="cap nw">{label(c.condition)}</td>
-                      <td className="up">{c.language || ''}</td>
+                      <td title={c.type || ''}>{mainType(c.type)}</td>
                       <td className="nw">{money(c)}</td>
                       {isAdmin && (
                         <td className="act">
@@ -829,8 +911,13 @@ export default function Home() {
                     </tr>
                     {open[c.uid] && (
                       <tr className="detail">
-                        <td colSpan={10 + (isAdmin ? 2 : 0) + (effView === 'all' ? 1 : 0)}>
+                        <td colSpan={7 + (isAdmin ? 2 : 0) + (effView === 'all' ? 1 : 0)}>
                           {c.setName && <span>Set: <b>{c.setName}</b></span>}
+                          {c.type && <span>Tipo completo: <b>{c.type}</b></span>}
+                          {c.foil && <span className="tag">{c.foil}</span>}
+                          {c.rarity && <span>Rareza: <b style={{ textTransform: 'capitalize' }}>{c.rarity}</b></span>}
+                          {c.condition && <span>Estado: <b style={{ textTransform: 'capitalize' }}>{label(c.condition)}</b></span>}
+                          {c.language && <span>Idioma: <b>{String(c.language).toUpperCase()}</b></span>}
                           {c.added && <span>Agregada: <b>{c.added}</b></span>}
                           {c.manaboxId && <span>ManaBox ID: <b>{c.manaboxId}</b></span>}
                           {c.scryfallId && <span>Scryfall ID: <b>{c.scryfallId}</b></span>}

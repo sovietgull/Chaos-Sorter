@@ -4,7 +4,7 @@ import { listAll, patchCards } from '@/lib/db';
 import { listUsers } from '@/lib/users';
 import { lookupBackFlags, BUDGET_MS } from '@/lib/scryfall';
 
-// Rellena hasBack (y el Scryfall ID si faltaba) en las cartas ya guardadas que aún no lo tienen.
+// Rellena hasBack y el tipo de carta (y el Scryfall ID si faltaba) en las cartas ya guardadas que aún no los tienen.
 // Cada llamada procesa lo que alcance en su tiempo; el cliente repite hasta que no quede nada.
 // Un administrador actualiza su inventario; el principal actualiza el de todos.
 export const maxDuration = 60;
@@ -21,7 +21,7 @@ export async function POST() {
     for (const owner of owners) {
       const { cards } = await listAll(owner);
       for (const c of cards) {
-        if (typeof c.hasBack === 'boolean') continue;
+        if (typeof c.hasBack === 'boolean' && typeof c.type === 'string') continue;
         pending.push({
           owner,
           id: c.id,
@@ -37,7 +37,7 @@ export async function POST() {
     const byOwner = {};
     results.forEach((r, i) => {
       const p = pending[i];
-      const fields = { hasBack: r.hasBack };
+      const fields = { hasBack: r.hasBack, type: r.type };
       if (r.scryfallId && !p.item.scryfallId) fields.scryfallId = r.scryfallId;
       (byOwner[p.owner] = byOwner[p.owner] || []).push({ id: p.id, fields });
     });
