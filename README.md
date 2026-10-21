@@ -24,6 +24,13 @@ Al actualizar a esta versión, el inventario único anterior pasa solo al admini
 
 Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores.
 
+## Estructura del código
+
+- `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar).
+- `app/api/*`: la API (`cards`, `import`, `backfill`, `users`, `login`, `logout`). Cada archivo explica arriba qué hace.
+- `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, paginación).
+- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `auth.js` y `users.js` (sesión y administradores), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
+
 ## Despliegue en Vercel
 
 1. Sube esta carpeta a un repositorio de GitHub.
