@@ -448,7 +448,7 @@ export default function Home() {
       <style>{'@keyframes cs-pulse{0%,100%{opacity:.55}50%{opacity:1}}'}</style>
       <header className="top">
         <div>
-          <h1>Caos Sorter</h1>
+          <h1>Inventario Polillas </h1>
           <span className={`badge ${isAdmin ? 'admin' : ''}`}>{isAdmin ? `Administrador${me?.principal ? ' principal' : ''} · ${me?.user || ''}` : 'Invitado · solo lectura'}</span>
         </div>
         <button className="ghost" onClick={logout}>Salir</button>
