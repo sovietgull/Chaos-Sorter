@@ -8,6 +8,10 @@ App Next.js (App Router) lista para Vercel.
 - **Administradores** (creados por el principal): cada uno tiene su **propio inventario y binders** (los códigos pueden repetirse entre usuarios). Agrega, quita e importa solo en el suyo, y puede cambiar su propia contraseña.
 - **Invitado** (botón): solo ve y busca. Al entrar ve el inventario unido de todos los administradores.
 
+## Aspecto: tema Windows XP (Luna azul)
+
+La interfaz está inspirada en el tema Luna de Windows XP (solo estilos; la lógica no cambia). Fondo de escritorio con degradado cielo/colina; cada panel (agregar, importar, inventario, panel de administradores, login) se ve como una **ventana**: cara beige, marco azul, y su propio título convertido en barra de título azul degradada con botón de cierre decorativo (cerrar el panel de administradores lo colapsa, como una ventana "minimizada"). Botones biselados, campos con borde azul al enfocar, tabla con encabezado estilo explorador y selección azul `#316AC5`. Abajo hay una **barra de tareas** decorativa con botón "inicio" verde, el botón de la app y una bandeja con la fecha y el reloj (hora local). Los avisos y la vista previa al pasar el cursor usan el estilo de globo amarillo de XP. En pantallas chicas se simplifican los degradados y la barra de tareas se compacta.
+
 ## Ver inventarios
 
 Junto al filtro de binders hay un selector de inventario: **Todos (unido)**, el de cada administrador y, para los administradores, **Mi inventario**. En la vista unida aparece la columna **Propietario** y el filtro de binders se muestra como "Propietario · AA-001". La búsqueda siempre abarca todos los inventarios: al empezar a escribir se quita el filtro de propietario. Cualquiera puede ver cualquier inventario, pero cada administrador solo puede agregar, importar y quitar cartas en el suyo.
@@ -20,16 +24,26 @@ Al actualizar a esta versión, el inventario único anterior pasa solo al admini
 - Si se deja vacío, las cartas van al binder con menos copias (o `AA-001` si no hay ninguno) y la app informa cuál.
 - Un CSV/JSON con binders (columna `Binder Name` de ManaBox o clave `binder`) los respeta. Si el binder ya existe en el inventario, la app pregunta por cada uno: **Unir** (suma) o **Sobreescribir** (reemplaza el contenido, mismo código).
 
+## Pestañas y pedidos de cartas
+
+Debajo del encabezado hay dos pestañas: **Inventario** (todo lo de siempre) y **Solicitadas** (pedidos de cartas).
+
+- **Pedir una carta:** botón **Pedir** en cada fila del Inventario. El administrador lo usa para pedirle una carta a **otro** administrador (su nombre sale de la sesión, sin formulario); el invitado elige a qué administrador se la pide en un selector y escribe **su nombre**, que se recuerda en ese navegador.
+- El pedido llega a la pestaña Solicitadas del destinatario. Si se repite el mismo pedido (mismo remitente y misma carta) se suman las copias (máximo 999 por pedido).
+- **Pestaña Solicitadas del administrador:** arriba **"Cartas que te pidieron"** (quién la pidió, cuántas copias y en qué(s) **binder(s)** de tu inventario está esa carta; "—" si no la tienes) y abajo **"Cartas que pediste a otros"**, con un botón para cancelar los tuyos. Los pedidos se quitan definitivamente cuando se resuelven (sin historial).
+- El invitado solo ve una ayuda en esa pestaña: la lista de pedidos es privada del administrador que los recibió.
+- Pedidos en `/api/requests` con validaciones en el servidor (quién pide sale de la sesión, destinatario debe existir, invitado solo llama al POST).
+
 ## Imágenes y reversos de cartas
 
 Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores.
 
 ## Estructura del código
 
-- `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar).
-- `app/api/*`: la API (`cards`, `import`, `backfill`, `users`, `login`, `logout`). Cada archivo explica arriba qué hace.
-- `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, paginación).
-- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `auth.js` y `users.js` (sesión y administradores), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
+- `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar, pestañas y pedidos).
+- `app/api/*`: la API (`cards`, `import`, `backfill`, `users`, `requests`, `login`, `logout`). Cada archivo explica arriba qué hace.
+- `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
+- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
 
 ## Despliegue en Vercel
 
@@ -49,6 +63,8 @@ npm install
 cp .env.example .env.local   # completa los valores
 npm run dev
 ```
+
+Las pruebas automáticas del agente (compilar + probar la API con un Redis simulado y un Scryfall simulado + render en jsdom) viven **fuera del repositorio**: no se instalan ni afectan al despliegue. Nunca se prueban contra el Upstash real ni el Scryfall real: solo con valores de prueba.
 
 ## Formatos de importación
 
