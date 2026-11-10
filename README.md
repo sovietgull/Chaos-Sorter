@@ -31,9 +31,9 @@ Debajo del encabezado hay dos pestañas: **Inventario** (todo lo de siempre) y *
 - **Pedir una carta:** botón **Pedir** en cada fila del Inventario. El administrador lo usa para pedirle una carta a **otro** administrador (su nombre sale de la sesión, sin formulario); el invitado elige a qué administrador se la pide en un selector y escribe **su nombre**, que se recuerda en ese navegador.
 - El pedido llega a la pestaña Solicitadas del destinatario. Si se repite el mismo pedido (mismo remitente y misma carta) se suman las copias (máximo 999 por pedido).
 - El selector del diálogo marca quién tiene la carta y en qué binder (según los datos ya cargados en la pantalla); si el invitado elige a un administrador sin copias de esa carta, aparece un aviso (aunque puede enviar el pedido igual). El servidor no cambia su validación: el pedido es válido aunque el destinatario no la tenga.
-- **Pestaña Solicitadas del administrador:** arriba **"Cartas que te pidieron"** (quién la pidió, cuántas copias y en qué(s) **binder(s)** de tu inventario está esa carta; "—" si no la tienes) y abajo **"Cartas que pediste a otros"**, con un botón para cancelar los tuyos. Los pedidos se quitan definitivamente cuando se resuelven (sin historial).
+- **Pestaña Solicitadas del administrador:** arriba **"Cartas que te pidieron"** (quién la pidió, cuántas copias y en qué(s) **binder(s)** de tu inventario está esa carta; "—" si no la tienes) y abajo **"Cartas que pediste a otros"**, con un botón para cancelar los tuyos. Con **Aceptar** el servidor quita las copias pedidas de tu inventario (las filas que quedan en 0 se eliminan y los conteos de binders bajan) y borra el pedido; **Rechazar** solo lo borra. Si no tienes ninguna copia de la carta, no se puede aceptar.
 - El invitado solo ve una ayuda en esa pestaña: la lista de pedidos es privada del administrador que los recibió.
-- Pedidos en `/api/requests` con validaciones en el servidor (quién pide sale de la sesión, destinatario debe existir, invitado solo llama al POST).
+- Pedidos en `/api/requests` con validaciones en el servidor (quién pide sale de la sesión, destinatario debe existir, invitado solo llama al POST; PATCH aceptar solo el destinatario; DELETE rechazar/cancelar el destinatario o quien pidió).
 
 ## Imágenes y reversos de cartas
 

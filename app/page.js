@@ -453,11 +453,33 @@ export default function Home() {
     showToast(`Pedido enviado a ${destName}`);
   }
 
-  // Quita un pedido: el destinatario lo hace cuando se resolvió, y quien pidió puede cancelarlo
-  async function quitarPedido(id) {
-    if (!confirm('¿Quitar este pedido? Se borra definitivamente.')) return;
+  // Rechaza un pedido que te hicieron (se borra; el inventario no cambia)
+  async function rechazarPedido(p) {
+    if (!confirm(`¿Rechazar el pedido de ${p.requesterName} (${copias(p.qty)} de ${p.name})? Se borra definitivamente y el inventario no cambia.`)) return;
+    const r = await api('/api/requests', 'DELETE', { id: p.id });
+    if (!r.ok) { alert(r.data.error || 'Error al rechazar'); return; }
+    await loadPeds();
+  }
+
+  // Acepta un pedido que te hicieron: el servidor quita las copias pedidas de TU inventario
+  // (las filas que quedan en 0 se eliminan y los conteos de binders bajan) y borra el pedido
+  async function aceptarPedido(p) {
+    const donde = (p.binders || []).join(', ') || 'sus binders';
+    if (!confirm(`¿Aceptar el pedido de ${p.requesterName}? Se quitarán ${copias(p.qty)} de ${p.name} de tus binders (${donde}). Esta acción no se puede deshacer.`)) return;
+    setBusy(true);
+    const r = await api('/api/requests', 'PATCH', { id: p.id });
+    setBusy(false);
+    if (!r.ok) { alert(r.data.error || 'Error al aceptar el pedido'); return; }
+    showToast(`Pedido aceptado: ${copias(r.data?.result?.deducted || 0)} de ${p.name} quitadas del inventario`);
+    await loadPeds();
+    await reloadMine(); // la tabla de Inventario se refresca con las copias descontadas
+  }
+
+  // Cancela un pedido que YO pedí a otro administrador (se borra; su inventario no cambia)
+  async function cancelarPedido(id) {
+    if (!confirm('¿Cancelar este pedido? Se borra definitivamente.')) return;
     const r = await api('/api/requests', 'DELETE', { id });
-    if (!r.ok) { alert(r.data.error || 'Error al quitar'); return; }
+    if (!r.ok) { alert(r.data.error || 'Error al cancelar'); return; }
     await loadPeds();
   }
 
@@ -846,7 +868,7 @@ export default function Home() {
             <div className="panel">
               <h2>Cartas que te pidieron</h2>
               <p className="small" style={{ marginTop: 0 }}>
-                La columna Binder(s) mira TU inventario: si ya tienes la carta se ve en qué binder está; si no, "—". Se actualiza sola al agregarla o importarla.
+                La columna Binder(s) mira TU inventario: si ya tienes la carta se ve en qué binder está; si no, "—". <b>Aceptar</b> quita las copias pedidas de tus binders (las filas que quedan en 0 se eliminan solas) y borra el pedido; <b>Rechazar</b> solo lo borra.
               </p>
               {peds.length === 0 ? (
                 <div className="empty">Nadie te ha pedido cartas todavía.</div>
@@ -865,7 +887,12 @@ export default function Home() {
                           <td className="nw">{p.set || ''}</td>
                           <td className="nw">{p.number || ''}</td>
                           <td className="box">{(p.binders || []).length ? p.binders.join(', ') : '—'}</td>
-                          <td className="act"><button className="danger" disabled={busy} onClick={() => quitarPedido(p.id)}>Quitar</button></td>
+                          <td className="act">
+                            {(p.binders || []).length > 0 && (
+                              <button disabled={busy} title={`Quita ${copias(p.qty)} de tus binders y borra el pedido`} onClick={() => aceptarPedido(p)}>Aceptar</button>
+                            )}
+                            <button className="danger" disabled={busy} title="Borra el pedido sin cambiar el inventario" onClick={() => rechazarPedido(p)}>Rechazar</button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -891,7 +918,7 @@ export default function Home() {
                           <td>{p.qty}</td>
                           <td className="nw">{p.set || ''}</td>
                           <td className="nw">{p.number || ''}</td>
-                          <td className="act"><button className="danger" disabled={busy} onClick={() => quitarPedido(p.id)}>Quitar</button></td>
+                          <td className="act"><button className="danger" disabled={busy} onClick={() => cancelarPedido(p.id)}>Cancelar</button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -899,7 +926,7 @@ export default function Home() {
                 </div>
               )}
               <p className="small" style={{ marginBottom: 0 }}>
-                Puedes pedir una carta con el botón "Pedir" que aparece en las filas de otros administradores (pestaña Inventario). Los pedidos se quitan del todo cuando se resuelven.
+                Puedes pedir una carta con el botón "Pedir" que aparece en las filas de otros administradores (pestaña Inventario). "Cancelar" borra tu pedido sin cambiar el inventario de nadie.
               </p>
             </div>
           </>

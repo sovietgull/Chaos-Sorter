@@ -3,12 +3,14 @@
 //      y los que pediste a otros administradores. Solo para administradores.
 // POST: pide una carta a un administrador. Invitados (con su nombre) y administradores (el
 //       nombre sale de la sesión; el destinatario se valida en el servidor, nunca se confía en el).
-// DELETE: quita un pedido (el destinatario, o quien lo pidió si es administrador). El invitado no puede.
+// PATCH: acepta un pedido que te hicieron — quita las copias pedidas de TU inventario
+//        (las filas que quedan en 0 se eliminan) y borra el pedido. Solo el destinatario.
+// DELETE: rechaza/cancela un pedido (el destinatario, o quien lo pidió si es administrador). El invitado no puede.
 
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { redis } from '@/lib/db';
-import { addRequest, listRequests, deleteRequest, pedBinders, MAX_QTY, cleanRequesterName } from '@/lib/requests';
+import { addRequest, listRequests, deleteRequest, acceptRequest, pedBinders, MAX_QTY, cleanRequesterName } from '@/lib/requests';
 import { cleanName } from '@/lib/shared';
 import { listUsers, principal, userExists } from '@/lib/users';
 
@@ -83,6 +85,23 @@ export async function POST(req) {
     if (card?.foil && card.foil !== 'normal' && card.foil !== false) ped.foil = card.foil === true ? 'foil' : String(card.foil).trim().slice(0, 20);
     const id = await addRequest(dest, ped);
     return NextResponse.json({ result: { id, dest } });
+  } catch (e) {
+    return deny(500, 'Error de base de datos: ' + e.message);
+  }
+}
+
+export async function PATCH(req) {
+  const s = await getSession();
+  if (!s) return deny(401, 'No autenticado');
+  if (s.role !== 'admin') return deny(403, 'Solo administradores');
+  const { id } = await req.json().catch(() => ({}));
+  if (!id) return deny(400, 'Falta el pedido a aceptar');
+  try {
+    // Aceptar SIEMPRE opera sobre el inventario de la sesión (como DELETE en /api/cards)
+    const r = await acceptRequest(s.owner, String(id));
+    if (!r) return deny(404, 'El pedido no existe');
+    if (r.error) return deny(400, r.error);
+    return NextResponse.json({ result: r });
   } catch (e) {
     return deny(500, 'Error de base de datos: ' + e.message);
   }
