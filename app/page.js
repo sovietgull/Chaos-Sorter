@@ -387,6 +387,29 @@ export default function Home() {
 
   // ---- Pedidos de cartas (pestaña "Solicitadas") ----
 
+  // Dónde tiene cada administrador la carta del diálogo de pedir, con los mismos
+  // criterios de identidad que el inventario (nombre + set + número + foil).
+  // Se usa para avisar al invitado si elige a alguien que NO tiene la carta.
+  function destinoPedidos(c) {
+    const info = {};
+    for (const fila of cards) {
+      if (norm(fila.name) !== norm(c.name)) continue;
+      const set = String(fila.set || '').toLowerCase();
+      const numero = String(fila.number || '').toLowerCase();
+      if (fila.set && c.set && set !== String(c.set).toLowerCase()) continue;
+      if (fila.number && c.number && numero !== String(c.number).toLowerCase()) continue;
+      if (fila.foil && c.foil && String(fila.foil).toLowerCase() !== String(c.foil).toLowerCase()) continue;
+      const de = (info[fila.owner] = info[fila.owner] || { copias: 0, binders: [] });
+      de.copias += Number(fila.qty) || 1;
+      if (BINDER_RE.test(String(fila.box))) de.binders.push(String(fila.box));
+    }
+    return info;
+  }
+
+  // Recordatorio de dónde está la carta, recalculado solo cuando cambia el diálogo (los
+  // datos de la pantalla no cambian mientras el diálogo está abierto)
+  const pedDests = useMemo(() => (pedModal ? destinoPedidos(pedModal) : {}), [pedModal, cards]);
+
   // Abre el diálogo de pedir una carta de una fila. El administrador lo usa para
   // pedirle a otro administrador (sin nombre: sale de su sesión); el invitado debe
   // elegir a quién y escribir su nombre (que se recuerda en este navegador).
@@ -951,13 +974,23 @@ export default function Home() {
                 )}
                 {role !== 'admin' && (
                   <div className="grow">
-                    <select value={pedDest} onChange={(e) => setPedDest(e.target.value)} title="A qué administrador se la pides">
+                    <select value={pedDest} onChange={(e) => setPedDest(e.target.value)} title="A qué administrador se la pides (se marca si la tiene y en qué binder)">
                       <option value="">¿A quién se la pides?</option>
-                      {users.map((u) => <option key={u.owner} value={u.owner}>{u.name}</option>)}
+                      {users.map((u) => {
+                        const de = pedDests[u.owner]; // si no está aquí, ese administrador no la tiene
+                        return (
+                          <option key={u.owner} value={u.owner}>
+                            {de ? `${u.name} · ${copias(de.copias)}${de.binders.length ? ' · ' + de.binders.join(', ') : ''}` : `${u.name} · no la tiene`}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
               </div>
+              {role !== 'admin' && pedDest && !pedDests[pedDest] && (
+                <div className="hint warn">⚠ {ownerName(pedDest)} no tiene ninguna copia de esta carta. Puedes enviarle el pedido igual.</div>
+              )}
               <div className="hint">
                 El pedido llega a la pestaña Solicitadas del destinatario, con {role === 'admin' ? 'tu usuario' : 'tu nombre'}; ahí se ve en qué binder tiene la carta.
               </div>
