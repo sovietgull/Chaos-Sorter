@@ -24,6 +24,8 @@ const EXAMPLES = {
 const label = (v) => (v ? String(v).replace(/_/g, ' ') : '');
 const money = (c) => (c.price ? `${c.price}${c.currency ? ' ' + c.currency : ''}` : '');
 const copias = (n) => `${n} ${n === 1 ? 'copia' : 'copias'}`;
+// Clave del navegador donde se recuerda el nombre del invitado para los pedidos de cartas
+const PED_NOMBRE_KEY = 'caos_pedido_nombre';
 const hasDetail = (c) =>
   !!(c.setName || c.scryfallId || c.manaboxId || c.misprint || c.altered || c.signed || c.proxy || c.added ||
     c.foil || c.rarity || c.condition || c.language || c.type);
@@ -92,6 +94,16 @@ export default function Home() {
   const [touch, setTouch] = useState(false); // sin hover (celular/tablet)
   const [modalCard, setModalCard] = useState(null);
   const [toast, setToast] = useState('');
+
+  // Pedidos de cartas (pestaña "Solicitadas" y botón "Pedir")
+  const [tab, setTab] = useState('inventario'); // pestaña de la parte de arriba
+  const [peds, setPeds] = useState([]); // pedidos que me hicieron (administrador)
+  const [myPeds, setMyPeds] = useState([]); // pedidos que YO pedí a otros (administrador)
+  const [pedModal, setPedModal] = useState(null); // carta en el diálogo de pedir
+  const [pedDest, setPedDest] = useState(''); // a quien se la pide (eligen los invitados)
+  const [pedQty, setPedQty] = useState(1); // copias que pide
+  const [pedName, setPedName] = useState(''); // nombre del invitado que pide
+  const [pedMsg, setPedMsg] = useState(null);
   const tipRef = useRef(null);
   const timerRef = useRef(null);
   const posRef = useRef({ x: 0, y: 0 });
@@ -192,6 +204,15 @@ export default function Home() {
       setRole((r) => (r === undefined ? null : r)); // si falló sin sesión clara, se muestra la pantalla de entrada
     })();
   }, [load]);
+
+  // Pestaña "Solicitadas": se cargan los pedidos al abrirla (solo administradores tienen lista)
+  const loadPeds = useCallback(async () => {
+    const r = await api('/api/requests');
+    if (r.ok) { setPeds(r.data.received || []); setMyPeds(r.data.sent || []); }
+  }, []);
+  useEffect(() => {
+    if (tab === 'pedidas' && role === 'admin') loadPeds();
+  }, [tab, role, loadPeds]);
 
   // `cards` y `boxes` contienen los inventarios de TODOS los administradores (cada fila con su propietario).
   const meOwner = role === 'admin' ? me?.owner || '' : '';
@@ -305,6 +326,8 @@ export default function Home() {
   async function logout() {
     await api('/api/logout', 'POST');
     setRole(null); setMe(null); setUsers([]); setCards([]); setBoxes([]); setAutos({}); setView(null); setSelected({});
+    // Limpia también la pestaña de pedidos
+    setTab('inventario'); setPeds([]); setMyPeds([]); setPedModal(null);
   }
 
   // Agrega UNA carta al inventario propio (el servidor valida el binder y completa reverso y tipo con Scryfall)
@@ -360,6 +383,59 @@ export default function Home() {
     if (!r.ok) alert(r.data.error || 'Error al eliminar');
     else setSelected({});
     await reloadMine();
+  }
+
+  // ---- Pedidos de cartas (pestaña "Solicitadas") ----
+
+  // Abre el diálogo de pedir una carta de una fila. El administrador lo usa para
+  // pedirle a otro administrador (sin nombre: sale de su sesión); el invitado debe
+  // elegir a quién y escribir su nombre (que se recuerda en este navegador).
+  function abrirPedir(c) {
+    setPedModal(c);
+    setPedQty(1);
+    setPedMsg(null);
+    if (role === 'admin') {
+      setPedDest(c.owner); // la carta le pertenece a ese administrador
+      setPedName('');
+    } else {
+      setPedDest('');
+      try { setPedName(localStorage.getItem(PED_NOMBRE_KEY) || ''); } catch { setPedName(''); }
+    }
+  }
+
+  // Envía el pedido a /api/requests. El servidor valida el destinatario y quién pide.
+  async function enviarPedido(e) {
+    e?.preventDefault();
+    const c = pedModal;
+    if (!c) return;
+    const esAdmin = role === 'admin';
+    if (!esAdmin) {
+      if (!pedDest) { setPedMsg({ type: 'warn', text: 'Elige a qué administrador se la pides.' }); return; }
+      if (!pedName.trim()) { setPedMsg({ type: 'warn', text: 'Escribe tu nombre para que sepan quién pide.' }); return; }
+    }
+    setBusy(true); setPedMsg(null);
+    const r = await api('/api/requests', 'POST', {
+      dest: esAdmin ? c.owner : pedDest,
+      card: { name: c.name, set: c.set, number: c.number, foil: c.foil },
+      qty: parseInt(pedQty, 10) || 1,
+      name: pedName,
+    });
+    setBusy(false);
+    if (!r.ok) { setPedMsg({ type: 'bad', text: r.data.error || 'No se pudo enviar el pedido' }); return; }
+    if (!esAdmin) { try { localStorage.setItem(PED_NOMBRE_KEY, pedName.trim()); } catch { /* sin almacenamiento */ } }
+    const destName = esAdmin
+      ? (users.find((u) => u.owner === c.owner)?.name || c.owner)
+      : (users.find((u) => u.owner === pedDest)?.name || pedDest);
+    setPedModal(null);
+    showToast(`Pedido enviado a ${destName}`);
+  }
+
+  // Quita un pedido: el destinatario lo hace cuando se resolvió, y quien pidió puede cancelarlo
+  async function quitarPedido(id) {
+    if (!confirm('¿Quitar este pedido? Se borra definitivamente.')) return;
+    const r = await api('/api/requests', 'DELETE', { id });
+    if (!r.ok) { alert(r.data.error || 'Error al quitar'); return; }
+    await loadPeds();
   }
 
   function resetImportState() {
@@ -454,6 +530,14 @@ export default function Home() {
         <button className="ghost" onClick={logout}>Salir</button>
       </header>
 
+      {/* Pestañas de arriba: Inventario (todo lo de siempre) y Solicitadas (pedidos de cartas) */}
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'inventario'} className={tab === 'inventario' ? 'tab activa' : 'tab'} onClick={() => setTab('inventario')}>Inventario</button>
+        <button type="button" role="tab" aria-selected={tab === 'pedidas'} className={tab === 'pedidas' ? 'tab activa' : 'tab'} onClick={() => setTab('pedidas')}>Solicitadas</button>
+      </div>
+
+      {/* Pestaña Inventario (se conserva todo: el agregado, la importación, la administración y la tabla) */}
+      <div className={tab === 'inventario' ? 'pestana' : 'pestana oculta'}>
       <datalist id="binders-list">
         {/* Solo se sugieren binders con el formato AA-001 (se ocultan códigos antiguos como A-001) */}
         {myBoxes.filter((b) => BINDER_RE.test(b.code)).map((b) => <option key={b.code} value={b.code} />)}
@@ -645,7 +729,7 @@ export default function Home() {
                       )}
                     </select>
                   </th>
-                  <th><SortHead label="Precio" active={sort.key === 'price'} dir={sort.dir} onClick={() => toggleSort('price')} /></th>{isAdmin && <th></th>}
+                  <th><SortHead label="Precio" active={sort.key === 'price'} dir={sort.dir} onClick={() => toggleSort('price')} /></th><th></th>
                 </tr>
               </thead>
               <tbody>
@@ -686,16 +770,25 @@ export default function Home() {
                       <td className="nw">{c.number || ''}</td>
                       <td title={c.type || ''}>{mainType(c.type)}</td>
                       <td className="nw">{money(c)}</td>
-                      {isAdmin && (
-                        <td className="act">
-                          {isMine(c) && c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
-                          {isMine(c) && <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>}
-                        </td>
-                      )}
+                      <td className="act">
+                        {isAdmin ? (
+                          <>
+                            {isMine(c) && c.qty > 1 && <button className="danger" onClick={() => remove(c, false)}>−1</button>}
+                            {isMine(c) && <button className="danger" onClick={() => remove(c, true)}>Eliminar</button>}
+                            {/* Se puede pedir una carta que no es propia (la tiene otro administrador) */}
+                            {!isMine(c) && (
+                              <button className="ghost small-btn" title={`Pedir esta carta a ${ownerName(c.owner)}`} onClick={() => abrirPedir(c)}>Pedir</button>
+                            )}
+                          </>
+                        ) : (
+                          // Invitado: pide la carta a un administrador (con su nombre)
+                          <button className="ghost small-btn" title="Pedir esta carta" onClick={() => abrirPedir(c)}>Pedir</button>
+                        )}
+                      </td>
                     </tr>
                     {open[c.uid] && (
                       <tr className="detail">
-                        <td colSpan={7 + (isAdmin ? 2 : 0) + (effView === 'all' ? 1 : 0)}>
+                        <td colSpan={7 + (isAdmin ? 2 : 1) + (effView === 'all' ? 1 : 0)}>
                           {c.setName && <span>Set: <b>{c.setName}</b></span>}
                           {c.type && <span>Tipo completo: <b>{c.type}</b></span>}
                           {c.foil && <span className="tag">{c.foil}</span>}
@@ -721,14 +814,90 @@ export default function Home() {
           </>
         )}
       </div>
+      </div>
+
+      {/* Pestaña Solicitadas: los pedidos de cartas */}
+      <div className={tab === 'pedidas' ? 'pestana' : 'pestana oculta'}>
+        {isAdmin ? (
+          <>
+            <div className="panel">
+              <h2>Cartas que te pidieron</h2>
+              <p className="small" style={{ marginTop: 0 }}>
+                La columna Binder(s) mira TU inventario: si ya tienes la carta se ve en qué binder está; si no, "—". Se actualiza sola al agregarla o importarla.
+              </p>
+              {peds.length === 0 ? (
+                <div className="empty">Nadie te ha pedido cartas todavía.</div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead>
+                      <tr><th>Carta</th><th>Pedida por</th><th>Copias</th><th>Set</th><th>N°</th><th>Binder(s)</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                      {peds.map((p) => (
+                        <tr key={p.id + '-' + p.requesterOwner}>
+                          <td>{p.foil ? <span className="tag">foil</span> : null}{p.name}</td>
+                          <td className="nw">{p.requesterName}</td>
+                          <td>{p.qty}</td>
+                          <td className="nw">{p.set || ''}</td>
+                          <td className="nw">{p.number || ''}</td>
+                          <td className="box">{(p.binders || []).length ? p.binders.join(', ') : '—'}</td>
+                          <td className="act"><button className="danger" disabled={busy} onClick={() => quitarPedido(p.id)}>Quitar</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div className="panel">
+              <h2>Cartas que pediste a otros</h2>
+              {myPeds.length === 0 ? (
+                <div className="empty">No pediste cartas a otros administradores.</div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead>
+                      <tr><th>Carta</th><th>A quién</th><th>Copias</th><th>Set</th><th>N°</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                      {myPeds.map((p) => (
+                        <tr key={p.id + '-' + p.owner}>
+                          <td>{p.foil ? <span className="tag">foil</span> : null}{p.name}</td>
+                          <td className="nw">{p.ownerName || p.owner}</td>
+                          <td>{p.qty}</td>
+                          <td className="nw">{p.set || ''}</td>
+                          <td className="nw">{p.number || ''}</td>
+                          <td className="act"><button className="danger" disabled={busy} onClick={() => quitarPedido(p.id)}>Quitar</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="small" style={{ marginBottom: 0 }}>
+                Puedes pedir una carta con el botón "Pedir" que aparece en las filas de otros administradores (pestaña Inventario). Los pedidos se quitan del todo cuando se resuelven.
+              </p>
+            </div>
+          </>
+        ) : (
+          <div className="panel">
+            <h2>Solicitadas</h2>
+            <p className="small" style={{ marginTop: 0 }}>
+              Con el botón "Pedir" de cada carta en la pestaña Inventario le pides a uno de los administradores que la tenga. Tu petición aparece en SU pestaña Solicitadas, con tu nombre, y él ve en qué binder tiene esa carta.
+            </p>
+            <div className="empty">Aquí no se ven pedidos ajenos: la lista la ve el administrador que los recibió.</div>
+          </div>
+        )}
+      </div>
 
       {!isAdmin && !touch && (
         <div
           ref={tipRef}
           style={{
             position: 'fixed', left: 0, top: 0, zIndex: 60, pointerEvents: 'none',
-            display: tip ? 'block' : 'none', padding: 6, borderRadius: 14,
-            background: 'rgba(20,20,24,.92)', boxShadow: '0 10px 30px rgba(0,0,0,.45)',
+            display: tip ? 'block' : 'none', padding: 6, borderRadius: 3,
+            background: '#ffffe1', border: '1px solid #6d6d5f', boxShadow: '2px 3px 8px rgba(0,0,0,.35)',
             transition: 'transform .06s linear', willChange: 'transform',
           }}
         >
@@ -744,7 +913,7 @@ export default function Home() {
           <button
             onClick={() => setModalCard(null)}
             aria-label="Cerrar"
-            style={{ position: 'fixed', top: 12, right: 12, zIndex: 101, width: 40, height: 40, borderRadius: 20, border: 'none', fontSize: 20, background: 'rgba(255,255,255,.9)', color: '#111' }}
+            style={{ position: 'fixed', top: 12, right: 12, zIndex: 101, width: 34, height: 26, borderRadius: 3, border: '2px outset #ece9d8', fontSize: 13, fontWeight: 'bold', background: '#ece9d8', color: '#000' }}
           >
             ✕
           </button>
@@ -760,8 +929,50 @@ export default function Home() {
         </div>
       )}
 
+      {/* Diálogo para pedir una carta (el invitado elige a quién y escribe su nombre; el administrador no: sale de su sesión) */}
+      {pedModal && (
+        <div className="modal-bg" onClick={() => setPedModal(null)}>
+          <div className="modal-xp" onClick={(e) => e.stopPropagation()}>
+            <h2>Pedir carta</h2>
+            <form onSubmit={enviarPedido}>
+              <p className="small" style={{ marginTop: 0 }}>
+                <b>{pedModal.name}</b>
+                {pedModal.set ? ` (${pedModal.set}${pedModal.number ? ' ' + pedModal.number : ''})` : ''}
+                {role === 'admin' ? ` — en el inventario de ${ownerName(pedModal.owner)}` : ''}
+              </p>
+              <div className="row" style={{ marginBottom: 8 }}>
+                <div style={{ width: 110 }}>
+                  <input type="number" min="1" max="999" title="Copias que pides" aria-label="Copias que pides" value={pedQty} onChange={(e) => setPedQty(e.target.value)} />
+                </div>
+                {role !== 'admin' && (
+                  <div className="grow">
+                    <input placeholder="Tu nombre" autoComplete="name" value={pedName} onChange={(e) => setPedName(e.target.value)} />
+                  </div>
+                )}
+                {role !== 'admin' && (
+                  <div className="grow">
+                    <select value={pedDest} onChange={(e) => setPedDest(e.target.value)} title="A qué administrador se la pides">
+                      <option value="">¿A quién se la pides?</option>
+                      {users.map((u) => <option key={u.owner} value={u.owner}>{u.name}</option>)}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <div className="hint">
+                El pedido llega a la pestaña Solicitadas del destinatario, con {role === 'admin' ? 'tu usuario' : 'tu nombre'}; ahí se ve en qué binder tiene la carta.
+              </div>
+              {pedMsg && <div className={`msg ${pedMsg.type}`}>{pedMsg.text}</div>}
+              <div className="row" style={{ marginTop: 10 }}>
+                <button disabled={busy || (role !== 'admin' && (!pedName.trim() || !pedDest))}>Enviar pedido</button>
+                <button type="button" disabled={busy} onClick={() => setPedModal(null)}>Cancelar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 120, padding: '10px 16px', borderRadius: 10, background: 'rgba(20,20,24,.95)', color: '#fff', fontSize: 14 }}>
+        <div style={{ position: 'fixed', left: '50%', bottom: 44, transform: 'translateX(-50%)', zIndex: 120, padding: '6px 12px', borderRadius: 3, background: '#ffffe1', border: '1px solid #6d6d5f', boxShadow: '2px 3px 8px rgba(0,0,0,.35)', color: '#000', fontSize: 13 }}>
           {toast}
         </div>
       )}

@@ -1,46 +1,267 @@
+/* ============================================================
+   Caos Sorter · tema "Windows XP Luna" (azul clásico)
+   - Escritorio con degradado cielo/colina (evoca el fondo Bliss).
+   - Cada panel se ve como una ventana XP: cara beige (#ECE9D8),
+     marco azul y su propio h2/summary convertido en barra de
+     título azul degradada con botón de cierre decorativo.
+   - Es solo estilos: no cambia textos, lógica ni permisos.
+   ============================================================ */
+
 :root {
-  --bg: #12141a; --panel: #1b1e27; --line: #2b3040; --text: #e8eaf0; --muted: #8b93a7;
-  --accent: #7c5cff; --accent2: #5b8cff; --ok: #3ecf8e; --warn: #ffb454; --bad: #ff6b6b;
+  /* Paleta Luna */
+  --panel: #ece9d8;    /* cara de la ventana */
+  --line: #aca899;     /* bordes grises clásicos */
+  --text: #1a1a1a;
+  --muted: #6b675c;
+  --accent: #93690a;   /* etiquetas (foil, misprint…) */
+  --accent2: #0842c4;  /* azul de códigos/enlaces (binder) */
+  --ok: #0d6b1f; --warn: #8a5200; --bad: #a40000;
+  --frame: #0831b0;    /* marco azul de la ventana */
 }
+
+/* Degradado de barra de título Luna (el clásico azul de XP): se reutiliza en el header y en cada ventana */
+.titulo-xp, header.top, .panel h2, .panel > summary, .panel > h1, .modal-xp h2 {
+  background: linear-gradient(180deg,
+    #0058ee 0%, #3989ff 4%, #2b8bff 6%, #127dff 9%, #036ffc 12%,
+    #0262ee 16%, #0057e5 22%, #0054e3 28%, #0055eb 58%, #005bf1 68%,
+    #0262fe 78%, #0052d6 88%, #0040ab 93%, #003092 97%, #003092 100%);
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.45; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  font-family: Tahoma, Verdana, "Segoe UI", Geneva, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  /* Escritorio: cielo azul que desciende a una colina verde (evoca Bliss) */
+  background: linear-gradient(180deg, #4a83d4 0%, #77ade4 38%, #a7c976 55%, #679a3e 72%, #3f6b28 100%) fixed;
+}
+
 .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
-header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
-h1 { font-size: 1.4rem; margin: 0; } h2 { font-size: 1.05rem; margin: 0 0 12px; }
-.badge { font-size: .75rem; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-.badge.admin { color: var(--ok); border-color: var(--ok); }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-input, select, textarea { width: 100%; background: #10121a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; }
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
-textarea { min-height: 120px; font-family: ui-monospace, monospace; font-size: .85rem; }
-button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; }
-button:hover { filter: brightness(1.1); } button:disabled { opacity: .5; cursor: default; }
-button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
-button.danger { background: transparent; border: 1px solid var(--bad); color: var(--bad); padding: 5px 10px; font-size: .8rem; }
+
+/* ---- Barra de título superior de la app (todo el header es una barra de ventana) ---- */
+header.top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+  margin-bottom: 18px; padding: 8px 12px;
+  color: #fff;
+  border-radius: 7px 7px 3px 3px;
+  box-shadow: 0 0 0 3px var(--frame), 2px 3px 10px rgba(0,0,0,.35);
+}
+h1 { font-size: 1.05rem; margin: 0; }
+h2 { font-size: .85rem; margin: 0 0 12px; }
+header.top h1 { text-shadow: 1px 1px 1px rgba(0,0,0,.55); }
+
+/* Insignia de rol (sobre la barra azul): pequeño rótulo blanco legible */
+.badge {
+  font-size: .72rem; padding: 2px 8px; border-radius: 3px;
+  background: rgba(255,255,255,.92); border: 1px solid #0842c4; color: #0842c4;
+}
+.badge.admin { border-color: #1d7a2c; color: #1d7a2c; }
+
+/* ---- Ventanas (paneles) estilo XP ---- */
+.panel {
+  background: var(--panel);
+  border-radius: 7px 7px 3px 3px;
+  box-shadow: 0 0 0 3px var(--frame), 2px 3px 10px rgba(0,0,0,.35);
+  padding: 0 12px 14px;
+  margin-bottom: 18px;
+}
+/* El propio título del panel se convierte en la barra de título de la ventana */
+.panel h2, .panel > summary, .panel > h1, .modal-xp h2 {
+  margin: 0 -12px 12px;
+  padding: 7px 36px 6px 10px;
+  color: #fff; font-size: .85rem; font-weight: bold;
+  border-radius: 6px 6px 0 0;
+  text-shadow: 1px 1px 1px rgba(0,0,0,.55);
+  position: relative;
+}
+/* Botón de cierre rojo decorativo (no hace nada, es parte del disfraz) */
+.panel h2::after, .panel > summary::after, .panel > h1::after, .modal-xp h2::after {
+  content: '✕';
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  width: 21px; height: 17px; line-height: 15px; text-align: center;
+  font-size: 11px; font-weight: bold; text-shadow: none;
+  color: #fff; border-radius: 3px;
+  background: linear-gradient(180deg, #ea8a84 0%, #d5544e 15%, #c93932 55%, #b02520 100%);
+  border: 1px solid rgba(255,255,255,.55);
+}
+/* El panel de administradores es un <details>: su summary es la barra de título.
+   Cerrado = ventana "minimizada" a su barra; abierto = ventana desplegada. */
+.panel > summary { display: block; list-style: none; cursor: pointer; }
+.panel > summary::-webkit-details-marker { display: none; }
+
+/* ---- Formularios ---- */
+input, select, textarea {
+  width: 100%; background: #fff; color: #000;
+  border: 1px solid #7f9db9; border-radius: 2px;
+  padding: 4px 6px; font: inherit; font-size: .88rem;
+}
+input:focus, select:focus, textarea:focus {
+  outline: 0; border-color: #0842c4;
+  box-shadow: inset 0 0 2px rgba(8,66,196,.35);
+}
+textarea { min-height: 120px; font-family: Consolas, "Courier New", monospace; font-size: .85rem; }
+
+/* ---- Botones biselados estilo Luna ---- */
+button {
+  background: linear-gradient(180deg, #fdfdfd 0%, #f2f1e9 48%, #e7e4d6 86%, #ded9c6 100%);
+  color: #000; border: 1px solid #003c74; border-radius: 3px;
+  padding: 4px 14px; font: inherit; font-size: .85rem; cursor: pointer;
+  box-shadow: inset 1px 1px 0 rgba(255,255,255,.8);
+}
+button:hover:not(:disabled) {
+  border-color: #d98d0b;
+  background: linear-gradient(180deg, #fffef8 0%, #fdf6d8 55%, #f5e9ba 100%);
+}
+button:active:not(:disabled) {
+  background: linear-gradient(180deg, #d9d5c2 0%, #ece9d8 100%);
+  box-shadow: inset 1px 1px 2px rgba(0,0,0,.2);
+}
+button:disabled {
+  color: #a7a49a; background: var(--panel); border-color: #b7b3a5;
+  box-shadow: none; cursor: default;
+}
+/* En XP solo hay un estilo de botón: el "ghost" queda igual que el normal */
+button.danger {
+  color: var(--bad); border-color: #a05a5a; padding: 4px 10px; font-size: .8rem;
+}
+button.link {
+  background: none; border: 0; box-shadow: none;
+  color: var(--accent2); padding: 0 6px; margin-left: 4px; font-size: .9rem;
+}
+button.link:hover:not(:disabled) { text-decoration: underline; background: none; border: 0; }
+button.small-btn { padding: 3px 10px; font-size: .8rem; }
+
+/* ---- Distribución ---- */
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; } .row > .grow { flex: 1 1 200px; }
-.login { max-width: 380px; margin: 12vh auto 0; }
+.login { max-width: 380px; margin: 10vh auto 0; }
 .login form { display: grid; gap: 10px; }
 .sep { text-align: center; color: var(--muted); font-size: .8rem; margin: 12px 0; }
-.msg { padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: .92rem; border: 1px solid var(--line); }
-.msg.ok { border-color: var(--ok); color: var(--ok); } .msg.warn { border-color: var(--warn); color: var(--warn); } .msg.bad { border-color: var(--bad); color: var(--bad); }
-.hint { margin-top: 6px; font-size: .85rem; color: var(--muted); } .hint.warn { color: var(--warn); }
-.stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: .9rem; margin-bottom: 12px; } .stats b { color: var(--text); }
+
+/* ---- Mensajes (aviso azul tipo globo XP, advertencia amarilla, error rojo) ---- */
+.msg { padding: 8px 10px; border-radius: 3px; margin-top: 10px; font-size: .92rem; border: 1px solid var(--line); background: #fff; }
+.msg.ok { border-color: #6faa6f; color: var(--ok); background: #f2fff2; }
+.msg.warn { border-color: #c9a227; color: var(--warn); background: #fffbd9; }
+.msg.bad { border-color: #c26b6b; color: var(--bad); background: #fff2f2; }
+
+.hint { margin-top: 6px; font-size: .82rem; color: var(--muted); } .hint.warn { color: var(--warn); }
+
+/* ---- Inventario ---- */
+.stats { display: flex; gap: 18px; flex-wrap: wrap; color: #55524a; font-size: .9rem; margin-bottom: 12px; } .stats b { color: #000; }
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: .93rem; }
-th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
-td.box { font-family: ui-monospace, monospace; color: var(--accent2); white-space: nowrap; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #d9d5c2; font-size: .88rem; }
+/* Encabezados de columna al estilo explorador de XP */
+th {
+  color: #000; font-weight: bold; font-size: .78rem;
+  background: linear-gradient(180deg, #fdfdfb 0%, #f1efe4 60%, #e6e3d2 100%);
+  border-bottom: 1px solid #b5b2a3; border-right: 1px solid #e0ddd0;
+}
+td.box { font-family: Consolas, "Courier New", monospace; color: var(--accent2); font-weight: bold; white-space: nowrap; }
 td.act { text-align: right; white-space: nowrap; } td.act button { margin-left: 6px; }
 .empty { color: var(--muted); text-align: center; padding: 24px 0; }
 .small { font-size: .8rem; color: var(--muted); }
 table.cards { min-width: 900px; }
 td.nw { white-space: nowrap; }
-.tag { display: inline-block; font-size: .72rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); text-transform: capitalize; margin-right: 6px; }
-button.link { background: none; border: 0; color: var(--muted); padding: 0 6px; margin-left: 4px; font-size: .9rem; }
-tr.detail td { background: #151823; font-size: .85rem; color: var(--muted); word-break: break-all; }
-tr.detail span { margin-right: 14px; } tr.detail b { color: var(--text); font-weight: 500; }
-input[type="checkbox"] { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; }
+/* Fila bajo el cursor: resalte suave azul claro (después gana la selección) */
+tbody tr:not(.detail):hover td { background: #e6effc; }
+.tr-sel td, tr.sel td { background: #316ac5; color: #fff; }
+tr.sel td.box { color: #fff; }
+.tag {
+  display: inline-block; font-size: .72rem; padding: 1px 8px; border-radius: 2px;
+  border: 1px solid var(--accent); color: var(--accent); background: #fffbe6;
+  text-transform: capitalize; margin-right: 6px;
+}
+tr.detail td { background: #f6f4ea; font-size: .85rem; color: var(--muted); word-break: break-all; }
+tr.detail span { margin-right: 14px; } tr.detail b { color: #000; font-weight: 500; }
+input[type="checkbox"] { width: 16px; height: 16px; padding: 0; accent-color: #316ac5; cursor: pointer; }
 th.chk, td.chk { width: 34px; padding-right: 0; }
-tr.sel td { background: #20223a; }
-.bulkbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--bad); border-radius: 8px; font-size: .9rem; }
-.bulkbar .danger { padding: 7px 14px; font-size: .85rem; }
-button.small-btn { padding: 6px 12px; font-size: .85rem; }
+/* Barra de acciones en lote: ventanita blanca con borde gris */
+.bulkbar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 10px; margin-bottom: 10px;
+  background: #fff; border: 1px solid var(--line); border-radius: 3px; font-size: .9rem;
+}
+.bulkbar .danger { padding: 4px 12px; font-size: .8rem; }
+
+/* ---- Pestañas de arriba (Inventario / Solicitadas), como pestañas de cuaderno XP ---- */
+.tabs { display: flex; gap: 3px; align-items: flex-end; padding-left: 8px; }
+.tabs .tab {
+  border: 1px solid #0842c4; border-bottom: 0; border-radius: 6px 6px 0 0;
+  background: linear-gradient(180deg, #fbfaf2 0%, #eeeade 60%, #dfdccb 100%);
+  box-shadow: none; padding: 5px 18px 3px; font-size: .82rem;
+}
+.tabs .tab:hover:not(:disabled) {
+  border-color: #0842c4;
+  background: linear-gradient(180deg, #fffef8 0%, #faf4d9 55%, #f2e6b4 100%);
+}
+.tabs .tab.activa {
+  background: var(--panel); font-weight: bold;
+  position: relative; top: 1px; padding-bottom: 5px;
+}
+/* Contenido de cada pestaña: la que no está activa no se ve (pero los textos siguen en la página) */
+.pestana.oculta { display: none; }
+
+/* Ventanita del diálogo de pedir carta: mismo disfraz de ventana que los paneles */
+.modal-bg {
+  position: fixed; inset: 0; z-index: 200;
+  background: rgba(0, 0, 0, .55);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-xp {
+  background: var(--panel);
+  border-radius: 7px 7px 3px 3px;
+  box-shadow: 0 0 0 3px var(--frame), 2px 3px 12px rgba(0,0,0,.5);
+  width: 100%; max-width: 420px;
+  padding: 0 12px 12px;
+}
+
+/* ---- Barra de tareas (fixed abajo, parte del disfraz XP) ---- */
+.taskbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
+  height: 32px; display: flex; align-items: stretch;
+  color: #fff; font-size: 12px;
+  /* Azul Luna de la barra de tareas */
+  background: linear-gradient(180deg, #245edb 0%, #3f8cf3 9%, #245edb 18%, #245edb 88%, #1941a5 100%);
+  border-top: 1px solid #0f3ba6;
+}
+.taskbar-start {
+  /* Botón "inicio" verde con borde redondeado a la derecha, como en XP */
+  display: flex; align-items: center;
+  padding: 0 24px 0 12px;
+  font-weight: bold; font-style: italic;
+  background: linear-gradient(180deg, #4d9d48 0%, #5cb857 10%, #379637 40%, #2f8a2f 80%, #206b20 100%);
+  border-radius: 0 9px 9px 0;
+  border-right: 2px solid #1e5c1e;
+  text-shadow: 1px 1px 1px rgba(0,0,0,.45);
+}
+.taskbar-app {
+  /* Botón de la app "presionado" */
+  display: flex; align-items: center;
+  margin: 0 0 0 4px; padding: 0 30px 0 8px;
+  font-weight: bold;
+  background: linear-gradient(180deg, #1c4ec4 0%, #3a76e0 85%, #173e9e 100%);
+  border: 1px solid rgba(0,0,0,.35); border-top-color: rgba(255,255,255,.25);
+  box-shadow: inset 1px 1px 2px rgba(0,0,0,.35);
+}
+.taskbar-tray {
+  display: flex; align-items: center; gap: 10px;
+  margin-left: auto; padding: 0 12px;
+  border-left: 1px solid rgba(255,255,255,.35);
+  /* Bandeja un poco más clara que la barra */
+  background: linear-gradient(180deg, #0f8ee8 0%, #19a5f0 50%, #0f8ee8 100%);
+  box-shadow: inset 1px 0 2px rgba(0,0,0,.25);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- En pantallas chicas: degradados más planos (sigue siendo Luna) ---- */
+@media (max-width: 640px) {
+  body { background: linear-gradient(180deg, #4a83d4 0%, #8ab87a 70%, #4f7d33 100%) fixed; }
+  header.top, .panel { border-radius: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .panel h2, .panel > summary, .panel > h1 { border-radius: 0; }
+  .taskbar { height: 30px; }
+  .taskbar-app { display: none; }
+  .taskbar-fecha { display: none; }
+}
