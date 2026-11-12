@@ -56,6 +56,10 @@ Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar
 - `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
 - `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
 
+## Favicons y privacidad
+
+La página lleva los favicons del tema (icono en el navegador, pantalla de inicio de Android y icono de Apple para "Agregar a inicio"): `app/favicon.ico` y en `public/` los PNG de 16/32 px, `apple-touch-icon.png`, los android-chrome de 192/512 px y `site.webmanifest` (nombre "Caos Sorter", colores del tema). Como es una app **privada**, no se indexa en buscadores: `public/robots.txt` prohíbe rastrear todo y el HTML lleva `<meta name="robots" content="noindex, nofollow">`.
+
 ## Despliegue en Vercel
 
 1. Sube esta carpeta a un repositorio de GitHub.

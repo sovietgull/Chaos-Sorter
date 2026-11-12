@@ -1,0 +1,3 @@
+# Caos Sorter es una app privada: no se indexa en buscadores
+User-agent: *
+Disallow: /
