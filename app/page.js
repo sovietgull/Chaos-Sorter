@@ -8,6 +8,7 @@
 
 import { parseImport } from '@/lib/parse';
 import { BINDER_RE, norm, compareCards } from '@/lib/shared';
+import { parseSearch } from '@/lib/search';
 import { api } from '@/lib/api';
 import { AdminsPanel } from '@/components/AdminsPanel';
 import { CardPreview } from '@/components/CardPreview';
@@ -254,6 +255,10 @@ export default function Home() {
 
   const importBinderOk = !importBinder.trim() || BINDER_RE.test(importBinder.trim());
 
+  // La búsqueda acepta la sintaxis de Scryfall (c:, cmc:, t:…) además del texto de siempre.
+  // Si la consulta está mal formada se usa la búsqueda de texto de siempre y se avisa.
+  const search = useMemo(() => parseSearch(query), [query]);
+
   // El filtro de binder tiene la forma "dueño|AA-001" (los códigos pueden repetirse entre administradores)
   const filtered = useMemo(() => {
     const q = norm(query);
@@ -261,9 +266,9 @@ export default function Home() {
     const list = cards.filter(
       (c) =>
         (effView === 'all' || c.owner === effView) &&
-        (!q || [c.name, c.set, c.setName].some((v) => v && norm(String(v)).includes(q))) &&
         (!boxFilter || (c.owner === fo && c.box === fc)) &&
-        (!typeFilter || hasType(c, typeFilter))
+        (!typeFilter || hasType(c, typeFilter)) &&
+        (!q || (search.ok ? search.test(c) : [c.name, c.set, c.setName].some((v) => v && norm(String(v)).includes(q))))
     );
     const nameCmp = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
     const d = sort.dir === 'desc' ? -1 : 1;
@@ -286,7 +291,7 @@ export default function Home() {
       });
     }
     return list;
-  }, [cards, query, boxFilter, effView, typeFilter, sort]);
+  }, [cards, query, search, boxFilter, effView, typeFilter, sort]);
 
   const scoped = useMemo(() => (effView === 'all' ? cards : cards.filter((c) => c.owner === effView)), [cards, effView]);
   const totalCopies = useMemo(() => scoped.reduce((a, c) => a + c.qty, 0), [scoped]);
@@ -520,7 +525,7 @@ export default function Home() {
     const extra = [
       d.overwritten?.length ? `Sobreescritos: ${d.overwritten.join(', ')}.` : '',
       d.autoBinder ? `Sin binder indicado: se usó ${d.autoBinder} (el más vacío).` : '',
-      d.pendingBack ? `${d.pendingBack} cartas quedaron sin completar su reverso y tipo: usa "Actualizar datos de cartas" en el panel superior.` : '',
+      d.pendingBack ? `${d.pendingBack} cartas quedaron sin completar sus datos de Scryfall (reverso, tipo o colores): usa "Actualizar datos de cartas" en el panel superior.` : '',
       binderText ? `Binders: ${binderText}.` : '',
     ].filter(Boolean).join(' ');
     setImportMsg({
@@ -710,7 +715,24 @@ export default function Home() {
           <span><b>{scopedBinders.length}</b> binders</span>
         </div>
         <div className="row" style={{ marginBottom: 12 }}>
-          <div className="grow"><input placeholder="Buscar por carta o set… (en todos los inventarios)" value={query} onChange={onSearch} /></div>
+          <div className="grow">
+            <input
+              placeholder="Buscar por carta, set o sintaxis de Scryfall (c:u, cmc>=3, t:instant)…"
+              value={query}
+              onChange={onSearch}
+              title={'Sintaxis de Scryfall: c: (colores), id: (identidad), cmc: o mv: (coste convertido), mana:, t: (tipo), s:/set:, r: (rareza), f:/foil: e is: (foil, nonfoil, etched), number:, price:; -niega, ( ) agrupa, or combina y el espacio hace de "y".'}
+            />
+            {search.ok && search.unknown.length > 0 && (
+              <div className="small" style={{ color: '#8a5200' }}>
+                Filtro no reconocido: {search.unknown.join(', ')} (se ignora; se admiten c:, id:, cmc:/mv:, mana:, t:, s:/set:, r:, f:/foil:, is:, number: y price:).
+              </div>
+            )}
+            {!search.ok && (
+              <div className="small" style={{ color: '#a40000' }}>
+                Consulta inválida ({search.error}); se usa la búsqueda de texto de siempre.
+              </div>
+            )}
+          </div>
           <div style={{ width: 230 }}>
             <select value={effView} onChange={(e) => changeView(e.target.value)} title="Inventario que se muestra">
               <option value="all">Todos</option>

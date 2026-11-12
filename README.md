@@ -12,9 +12,19 @@ App Next.js (App Router) lista para Vercel.
 
 La interfaz está inspirada en el tema Luna de Windows XP (solo estilos; la lógica no cambia). Fondo de escritorio con degradado cielo/colina; cada panel (agregar, importar, inventario, panel de administradores, login) se ve como una **ventana**: cara beige, marco azul, y su propio título convertido en barra de título azul degradada con botón de cierre decorativo (cerrar el panel de administradores lo colapsa, como una ventana "minimizada"). Botones biselados, campos con borde azul al enfocar, tabla con encabezado estilo explorador y selección azul `#316AC5`. Abajo hay una **barra de tareas** decorativa con botón "inicio" verde, el botón de la app y una bandeja con la fecha y el reloj (hora local). Los avisos y la vista previa al pasar el cursor usan el estilo de globo amarillo de XP. En pantallas chicas se simplifican los degradados y la barra de tareas se compacta.
 
+## Buscar con la sintaxis de Scryfall
+
+La caja de búsqueda del Inventario acepta **texto libre** (como siempre: nombre, código de set o nombre del set) y también la **sintaxis de Scryfall** (referencia: scryfall.com/docs/syntax):
+
+- **Claves:** `c:`/`color:` (colores), `id:`/`identity:` (identidad de color), `cmc:`/`mv:` (coste convertido), `mana:` (coste impreso), `t:`/`type:` (tipo), `s:`/`set:`, `r:`/`rarity:` (c/u/r/m/s), `f:`/`foil:`, `is:` (foil, nonfoil, etched), `number:` y `price:`.
+- **Comparadores:** `>`, `>=`, `<`, `<=`, `=`, `!=` y `:` (igual a); por ejemplo `cmc>=3`, `price<=10`. El `!=` niega el filtro (`c!=red` es "que no sea roja").
+- **Combinaciones:** el espacio hace de "y", `or` combina, `-` niega y los paréntesis agrupan: `(c:w or c:u) t:instant -foil`. Los colores admiten letras juntas (TODAS: `c:wu`) o comas (O: `c:w,u`), y `c!w` exige exactitud.
+- Los filtros se calculan en el navegador con los datos ya guardados (instantáneo, sin consultar Scryfall al escribir). Una carta que no tenga el dato (color, cmc…) no aparece con ese filtro; el botón **Actualizar datos de cartas** completa las que faltan.
+- Una clave no reconocida se avisa bajo la caja y se ignora; una consulta mal formada (comilla o paréntesis sin cerrar) vuelve a la búsqueda de texto de siempre, también con aviso.
+
 ## Ver inventarios
 
-Junto al filtro de binders hay un selector de inventario: **Todos (unido)**, el de cada administrador y, para los administradores, **Mi inventario**. En la vista unida aparece la columna **Propietario** y el filtro de binders se muestra como "Propietario · AA-001". La búsqueda siempre abarca todos los inventarios: al empezar a escribir se quita el filtro de propietario. Cualquiera puede ver cualquier inventario, pero cada administrador solo puede agregar, importar y quitar cartas en el suyo.
+Junto al filtro de binders hay un selector de inventario: **Todos (unido)**, el de cada administrador y, para los administradores, **Mi inventario**. En la vista unida aparece la columna **Propietario** y el filtro de binders se muestra como "Propietario · AA-001". La búsqueda siempre abarca todos los inventarios: al empezar a escribir se quita el filtro de propietario. Cualquiera puede ver cualquier inventario, pero cada administrador solo puede agregar, importar y quitar cartas en el suyo. La tabla muestra **20 cartas por página** por defecto (se puede subir a 40 o 80), con navegación arriba y abajo.
 
 Al actualizar a esta versión, el inventario único anterior pasa solo al administrador principal la primera vez que alguien abre la app. Antes de actualizar conviene exportar una copia desde Upstash. Las sesiones anteriores dejan de valer: hay que volver a iniciar sesión una vez.
 
@@ -37,14 +47,14 @@ Debajo del encabezado hay dos pestañas: **Inventario** (todo lo de siempre) y *
 
 ## Imágenes y reversos de cartas
 
-Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores.
+Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Junto con esos datos se guardan los **colores**, la **identidad de color**, el **coste de maná convertido (cmc)** y el **coste impreso**, que usan los filtros de la búsqueda con sintaxis de Scryfall. Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores. Una carta que Scryfall no reconoce queda como revisada y **sin colores** (no aparece en los filtros de color hasta que se corrija a mano borrándola y agregándola de nuevo).
 
 ## Estructura del código
 
 - `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar, pestañas y pedidos).
 - `app/api/*`: la API (`cards`, `import`, `backfill`, `users`, `requests`, `login`, `logout`). Cada archivo explica arriba qué hace.
 - `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
-- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
+- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
 
 ## Despliegue en Vercel
 

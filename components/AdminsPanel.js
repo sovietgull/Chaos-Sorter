@@ -106,7 +106,7 @@ export function AdminsPanel({ me, users, reload }) {
         )}
         <div style={{ marginTop: 14 }}>
           <div className="small" style={{ marginBottom: 6 }}>
-            Reverso y tipo de las cartas: las cartas nuevas se completan solas al agregarlas o importarlas. Este botón completa las que ya estaban guardadas.
+            Datos de Scryfall (reverso, tipo, colores, cmc y coste de maná): las cartas nuevas se completan solas al agregarlas o importarlas. Este botón completa las que ya estaban guardadas (las que faltan no aparecen en los filtros de la búsqueda).
           </div>
           <button className="ghost small-btn" disabled={busy} onClick={backfill}>
             Actualizar datos de cartas{principal ? ' (todos los inventarios)' : ''}
