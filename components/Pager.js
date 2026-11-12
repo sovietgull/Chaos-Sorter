@@ -2,7 +2,7 @@
 
 // Paginación de la tabla de inventario (la paginación se hace en el navegador, sobre las cartas ya cargadas).
 
-export const PAGE_SIZES = [25, 50, 100, 200];
+export const PAGE_SIZES = [20, 40, 80];
 
 /** Controles de página: anterior/siguiente, números con "…" y selector de cartas por página. */
 export function Pager({ page, totalPages, onPage, pageSize, onSize, total }) {

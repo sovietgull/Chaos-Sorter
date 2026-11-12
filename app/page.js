@@ -68,7 +68,7 @@ export default function Home() {
   const [query, setQuery] = useState('');
   const [boxFilter, setBoxFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
+  const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState({ key: null, dir: 'asc' }); // orden por Carta o Precio (null = orden por defecto)
   const [typeFilter, setTypeFilter] = useState(''); // '' = todos; 'Creature', 'Land', ... o '__none'
   const [open, setOpen] = useState({});
