@@ -1,6 +1,7 @@
 // /api/requests — Pedidos de cartas (la pestaña "Solicitadas").
-// GET: los pedidos que te hicieron (con el/los binder(s) donde está la carta en TU inventario)
-//      y los que pediste a otros administradores. Solo para administradores.
+// GET: los pedidos que te hicieron (con el/los binder(s) donde está la carta en TU inventario),
+//      los que pediste a otros administradores y el historial de los que aceptaste (solo
+//      carta + quién la pidió). Solo para administradores.
 // POST: pide una carta a un administrador. Invitados (con su nombre) y administradores (el
 //       nombre sale de la sesión; el destinatario se valida en el servidor, nunca se confía en el).
 // PATCH: acepta un pedido que te hicieron — quita las copias pedidas de TU inventario
@@ -10,7 +11,7 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { redis } from '@/lib/db';
-import { addRequest, listRequests, deleteRequest, acceptRequest, pedBinders, MAX_QTY, cleanRequesterName } from '@/lib/requests';
+import { addRequest, listRequests, listHistory, deleteRequest, acceptRequest, pedBinders, MAX_QTY, cleanRequesterName } from '@/lib/requests';
 import { cleanName } from '@/lib/shared';
 import { listUsers, principal, userExists } from '@/lib/users';
 
@@ -41,7 +42,9 @@ export async function GET() {
         if ((p.requesterOwner || '') === s.owner) sent.push({ ...p, owner: u.owner, ownerName: u.name });
       }
     }
-    return NextResponse.json({ received, sent });
+    // Historial: las cartas que YO acepté y entregué (solo carta + quién la pidió)
+    const history = await listHistory(s.owner);
+    return NextResponse.json({ received, sent, history });
   } catch (e) {
     return deny(500, 'Error de base de datos: ' + e.message);
   }

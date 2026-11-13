@@ -100,6 +100,9 @@ export default function Home() {
   const [tab, setTab] = useState('inventario'); // pestaña de la parte de arriba
   const [peds, setPeds] = useState([]); // pedidos que me hicieron (administrador)
   const [myPeds, setMyPeds] = useState([]); // pedidos que YO pedí a otros (administrador)
+  const [hist, setHist] = useState([]); // historial de cartas que YO acepté (administrador)
+  const [histPage, setHistPage] = useState(1); // paginación del historial (mismo Pager que el Inventario)
+  const [histPageSize, setHistPageSize] = useState(20);
   const [pedModal, setPedModal] = useState(null); // carta en el diálogo de pedir
   const [pedDest, setPedDest] = useState(''); // a quien se la pide (eligen los invitados)
   const [pedQty, setPedQty] = useState(1); // copias que pide
@@ -209,7 +212,7 @@ export default function Home() {
   // Pestaña "Solicitadas": se cargan los pedidos al abrirla (solo administradores tienen lista)
   const loadPeds = useCallback(async () => {
     const r = await api('/api/requests');
-    if (r.ok) { setPeds(r.data.received || []); setMyPeds(r.data.sent || []); }
+    if (r.ok) { setPeds(r.data.received || []); setMyPeds(r.data.sent || []); setHist(r.data.history || []); setHistPage(1); }
   }, []);
   useEffect(() => {
     if (tab === 'pedidas' && role === 'admin') loadPeds();
@@ -567,6 +570,11 @@ export default function Home() {
     if (scroll) document.getElementById('inventario')?.scrollIntoView({ behavior: 'smooth' });
   };
   const changeSize = (n) => { setPageSize(n); setPage(1); };
+  // Paginación del historial de cartas entregadas (los datos ya están cargados; el corte es solo visual)
+  const histTotalPages = Math.max(1, Math.ceil(hist.length / histPageSize));
+  const curHistPage = Math.min(histPage, histTotalPages);
+  const histVisible = hist.slice((curHistPage - 1) * histPageSize, curHistPage * histPageSize);
+  const histChangeSize = (n) => { setHistPageSize(n); setHistPage(1); };
   const allChosen = (conflicts || []).every((c) => choices[c.code]);
 
   return (
@@ -950,6 +958,35 @@ export default function Home() {
               <p className="small" style={{ marginBottom: 0 }}>
                 Puedes pedir una carta con el botón "Pedir" que aparece en las filas de otros administradores (pestaña Inventario). "Cancelar" borra tu pedido sin cambiar el inventario de nadie.
               </p>
+            </div>
+            <div className="panel">
+              <h2>Historial de cartas entregadas</h2>
+              <p className="small" style={{ marginTop: 0 }}>
+                Las cartas que te pidieron y aceptaste, con quién las pidió. Quedan solo el nombre de la carta y quién la pidió (sin copias ni fechas), y se guardan las últimas 300.
+              </p>
+              {hist.length === 0 ? (
+                <div className="empty">Todavía no aceptaste ningún pedido.</div>
+              ) : (
+                <>
+                  <Pager page={curHistPage} totalPages={histTotalPages} onPage={setHistPage} pageSize={histPageSize} onSize={histChangeSize} total={hist.length} />
+                  <div style={{ overflowX: 'auto' }}>
+                    <table>
+                      <thead>
+                        <tr><th>Carta</th><th>Pedida por</th></tr>
+                      </thead>
+                      <tbody>
+                        {histVisible.map((h, i) => (
+                          <tr key={`${h.name}|${h.requesterName}|${(curHistPage - 1) * histPageSize + i}`}>
+                            <td>{h.name}</td>
+                            <td className="nw">{h.requesterName || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pager page={curHistPage} totalPages={histTotalPages} onPage={setHistPage} pageSize={histPageSize} onSize={histChangeSize} total={hist.length} />
+                </>
+              )}
             </div>
           </>
         ) : (
