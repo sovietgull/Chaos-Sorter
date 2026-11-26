@@ -11,6 +11,7 @@ import { BINDER_RE, norm, compareCards } from '@/lib/shared';
 import { parseSearch } from '@/lib/search';
 import { api } from '@/lib/api';
 import { AdminsPanel } from '@/components/AdminsPanel';
+import { CardGrid } from '@/components/CardGrid';
 import { CardPreview } from '@/components/CardPreview';
 import { Login } from '@/components/Login';
 import { Pager } from '@/components/Pager';
@@ -58,6 +59,63 @@ function SortHead({ label, active, dir, onClick }) {
   );
 }
 
+// Lista desplegable de filtro por tipo de carta. En la tabla se dibuja dentro del encabezado
+// (sin caja, heredando la tipografía de la columna) y en la cuadrícula de imágenes como control normal.
+function TypeFilter({ value, options, onChange, variant }) {
+  const enCuadricula = variant === 'cuadricula';
+  const estilo = enCuadricula
+    ? { width: 'auto' }
+    : {
+        width: 'auto', padding: 0, margin: 0, border: 0, background: 'transparent', borderRadius: 0,
+        font: 'inherit', fontWeight: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit',
+        color: value ? 'var(--accent2)' : 'inherit', cursor: 'pointer',
+      };
+  const estiloOpcion = enCuadricula ? undefined : { background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' };
+  return (
+    <select
+      value={value}
+      onChange={onChange}
+      aria-label="Filtrar por tipo de carta"
+      title="Filtrar por tipo de carta"
+      style={estilo}
+    >
+      <option value="" style={estiloOpcion}>Tipo</option>
+      {options.types.map((t) => (
+        <option key={t} value={t} style={estiloOpcion}>{t}</option>
+      ))}
+      {options.none && (
+        <option value="__none" style={estiloOpcion}>Sin tipo</option>
+      )}
+    </select>
+  );
+}
+
+// Cambio Tabla / Imágenes, a la derecha de la paginación (para invitados y administradores)
+function ViewToggle({ mode, onChange }) {
+  return (
+    <span className="view-toggle" role="group" aria-label="Vista del inventario">
+      <button
+        type="button"
+        className={mode === 'table' ? 'small-btn' : 'ghost small-btn'}
+        aria-pressed={mode === 'table'}
+        title="Ver los datos en tabla"
+        onClick={() => onChange('table')}
+      >
+        Tabla
+      </button>
+      <button
+        type="button"
+        className={mode === 'images' ? 'small-btn' : 'ghost small-btn'}
+        aria-pressed={mode === 'images'}
+        title="Ver solo las imágenes de las cartas"
+        onClick={() => onChange('images')}
+      >
+        Imágenes
+      </button>
+    </span>
+  );
+}
+
 export default function Home() {
   const [role, setRole] = useState(undefined); // undefined = cargando, null = sin sesión
   const [me, setMe] = useState(null); // { user, owner, principal }
@@ -74,6 +132,7 @@ export default function Home() {
   const [typeFilter, setTypeFilter] = useState(''); // '' = todos; 'Creature', 'Land', ... o '__none'
   const [open, setOpen] = useState({});
   const [selected, setSelected] = useState({});
+  const [mode, setMode] = useState('table'); // 'table' = tabla de datos, 'images' = cuadrícula de imágenes
 
   const [newName, setNewName] = useState('');
   const [newBinder, setNewBinder] = useState('');
@@ -159,7 +218,7 @@ export default function Home() {
     window.addEventListener('scroll', h, { passive: true });
     return () => window.removeEventListener('scroll', h);
   }, []);
-  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter]);
+  useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter, mode]);
 
   // Aplica una respuesta completa de /api/cards: los inventarios de todos los administradores
   const applyAll = useCallback((d) => {
@@ -767,14 +826,31 @@ export default function Home() {
           <div className="empty">{scoped.length === 0 ? 'Este inventario aún no tiene cartas.' : 'Ninguna carta coincide con la búsqueda.'}</div>
         ) : (
           <>
-          {isAdmin && selectedIds.length > 0 && (
+          {isAdmin && mode === 'table' && selectedIds.length > 0 && (
             <div className="bulkbar">
               <span><b>{selectedIds.length}</b> {selectedIds.length === 1 ? 'seleccionada' : 'seleccionadas'}</span>
               <button className="danger" disabled={busy} onClick={bulkDelete}>Eliminar seleccionadas</button>
               <button className="ghost small-btn" onClick={() => setSelected({})}>Deseleccionar</button>
             </div>
           )}
-          <Pager page={curPage} totalPages={totalPages} onPage={(n) => goPage(n)} pageSize={pageSize} onSize={changeSize} total={filtered.length} />
+          <Pager page={curPage} totalPages={totalPages} onPage={(n) => goPage(n)} pageSize={pageSize} onSize={changeSize} total={filtered.length} extra={<ViewToggle mode={mode} onChange={setMode} />} />
+          {mode === 'images' ? (
+            <>
+              {/* En la tabla el filtro de tipo vive en el encabezado: aquí se repite para que siga visible */}
+              <div className="grid-filtro">
+                <TypeFilter
+                  value={typeFilter}
+                  options={typeOptions}
+                  onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+                />
+              </div>
+              <CardGrid
+                rows={visible}
+                onPedir={abrirPedir}
+                puedePedir={(c) => !isAdmin || !isMine(c)}
+              />
+            </>
+          ) : (
           <div style={{ overflowX: 'auto' }}>
             <table className="cards">
               <thead>
@@ -784,25 +860,11 @@ export default function Home() {
                   {effView === 'all' && <th>Propietario</th>}<th>Binder</th><th>Copias</th><th>Set</th><th>N°</th>
                   <th>
                     {/* El encabezado ES la lista de filtro: un solo clic para elegir el tipo */}
-                    <select
+                    <TypeFilter
                       value={typeFilter}
+                      options={typeOptions}
                       onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
-                      aria-label="Filtrar por tipo de carta"
-                      title="Filtrar por tipo de carta"
-                      style={{
-                        width: 'auto', padding: 0, margin: 0, border: 0, background: 'transparent', borderRadius: 0,
-                        font: 'inherit', fontWeight: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit',
-                        color: typeFilter ? 'var(--accent2)' : 'inherit', cursor: 'pointer',
-                      }}
-                    >
-                      <option value="" style={{ background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' }}>Tipo</option>
-                      {typeOptions.types.map((t) => (
-                        <option key={t} value={t} style={{ background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' }}>{t}</option>
-                      ))}
-                      {typeOptions.none && (
-                        <option value="__none" style={{ background: 'var(--panel)', color: 'var(--text)', textTransform: 'none' }}>Sin tipo</option>
-                      )}
-                    </select>
+                    />
                   </th>
                   <th><SortHead label="Precio" active={sort.key === 'price'} dir={sort.dir} onClick={() => toggleSort('price')} /></th><th></th>
                 </tr>
@@ -885,7 +947,8 @@ export default function Home() {
               </tbody>
             </table>
           </div>
-          <Pager page={curPage} totalPages={totalPages} onPage={(n) => goPage(n, true)} pageSize={pageSize} onSize={changeSize} total={filtered.length} />
+          )}
+          <Pager page={curPage} totalPages={totalPages} onPage={(n) => goPage(n, true)} pageSize={pageSize} onSize={changeSize} total={filtered.length} extra={<ViewToggle mode={mode} onChange={setMode} />} />
           </>
         )}
       </div>
