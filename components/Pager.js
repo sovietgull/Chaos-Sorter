@@ -4,8 +4,9 @@
 
 export const PAGE_SIZES = [20, 40, 80];
 
-/** Controles de página: anterior/siguiente, números con "…" y selector de cartas por página. */
-export function Pager({ page, totalPages, onPage, pageSize, onSize, total }) {
+/** Controles de página: anterior/siguiente, números con "…" y selector de cartas por página.
+ *  `extra` se dibuja a la derecha del selector (p. ej. el cambio Tabla / Imágenes del Inventario). */
+export function Pager({ page, totalPages, onPage, pageSize, onSize, total, extra }) {
   const from = total ? (page - 1) * pageSize + 1 : 0;
   const to = Math.min(total, page * pageSize);
   const nums = [];
@@ -29,6 +30,7 @@ export function Pager({ page, totalPages, onPage, pageSize, onSize, total }) {
         <select style={{ width: 'auto' }} value={pageSize} onChange={(e) => onSize(Number(e.target.value))} title="Cartas por página">
           {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} por página</option>)}
         </select>
+        {extra}
       </div>
     </div>
   );

@@ -26,6 +26,13 @@ La caja de búsqueda del Inventario acepta **texto libre** (como siempre: nombre
 
 Junto al filtro de binders hay un selector de inventario: **Todos (unido)**, el de cada administrador y, para los administradores, **Mi inventario**. En la vista unida aparece la columna **Propietario** y el filtro de binders se muestra como "Propietario · AA-001". La búsqueda siempre abarca todos los inventarios: al empezar a escribir se quita el filtro de propietario. Cualquiera puede ver cualquier inventario, pero cada administrador solo puede agregar, importar y quitar cartas en el suyo. La tabla muestra **20 cartas por página** por defecto (se puede subir a 40 o 80), con navegación arriba y abajo.
 
+A la derecha de esa navegación (arriba y abajo de la tabla) hay un conmutador **Tabla / Imágenes**, disponible para invitados y administradores. En modo **Imágenes** se ve una cuadrícula con **solo las fotos** de las cartas de la página actual: sin nombre, binder, copias, precio ni ningún otro dato visible (el texto alternativo de cada imagen sí lleva el nombre). Se respeta todo lo demás: filtros (binder, tipo, propietario), búsqueda, orden, selector de inventario y paginación, así que muestra exactamente las mismas filas que mostraría la tabla. En ese modo no se ven casillas de selección ni botones **−1** / **Eliminar**, y al volver a la tabla todo funciona como antes.
+
+Dos controles siguen disponibles en la cuadrícula:
+
+- **Filtro de tipo:** el mismo desplegable del encabezado de la tabla, dibujado a la derecha justo encima de las imágenes.
+- **Botón Pedir:** al pasar el cursor por encima de una carta aparece, **fuera de ella y a su derecha**, un pequeño recuadro con el botón **Pedir** (también aparece al enfocarlo con el teclado; en pantallas sin hover queda siempre visible, dentro de la carta, para no tapar a la vecina). Lo ve el invitado en todas las cartas y el administrador solo en las de otros, igual que en la tabla, y abre el mismo diálogo.
+
 Al actualizar a esta versión, el inventario único anterior pasa solo al administrador principal la primera vez que alguien abre la app. Antes de actualizar conviene exportar una copia desde Upstash. Las sesiones anteriores dejan de valer: hay que volver a iniciar sesión una vez.
 
 ## Binders al agregar e importar
@@ -48,13 +55,13 @@ Debajo del encabezado hay dos pestañas: **Inventario** (todo lo de siempre) y *
 
 ## Imágenes y reversos de cartas
 
-Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Junto con esos datos se guardan los **colores**, la **identidad de color**, el **coste de maná convertido (cmc)** y el **coste impreso**, que usan los filtros de la búsqueda con sintaxis de Scryfall. Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores. Una carta que Scryfall no reconoce queda como revisada y **sin colores** (no aparece en los filtros de color hasta que se corrija a mano borrándola y agregándola de nuevo).
+Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar el nombre). Las imágenes no se guardan: se arman con el Scryfall ID desde `cards.scryfall.io`. La vista **Imágenes** (cuadrícula del inventario) usa exactamente el mismo resolutor (`lib/cardImage.js`): siempre la versión **small** (≈10 KB), carga diferida (`loading="lazy"`, `decoding="async"`), solo la cara frontal y, si una imagen falta o falla, un marco vacío con la misma proporción sin reintentos; solo se consulta la API de Scryfall (una petición cada 100 ms, pausa de 60 s ante 429) cuando una carta no tiene Scryfall ID. El reverso solo se muestra si la carta tiene `hasBack`, un dato que el servidor consulta a Scryfall al importar o agregar cartas. El tipo de carta (columna Tipo) también sale de Scryfall y se muestra sin subtipos: "Legendary Creature — Elf Druid" se ve como "Legendary Creature". Junto con esos datos se guardan los **colores**, la **identidad de color**, el **coste de maná convertido (cmc)** y el **coste impreso**, que usan los filtros de la búsqueda con sintaxis de Scryfall. Si hay cartas sin esos datos (por ejemplo las guardadas antes de esta versión), usa el botón **Actualizar datos de cartas** del panel desplegable de administradores. Una carta que Scryfall no reconoce queda como revisada y **sin colores** (no aparece en los filtros de color hasta que se corrija a mano borrándola y agregándola de nuevo).
 
 ## Estructura del código
 
 - `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar, pestañas y pedidos).
 - `app/api/*`: la API (`cards`, `import`, `backfill`, `users`, `requests`, `login`, `logout`). Cada archivo explica arriba qué hace.
-- `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
+- `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, cuadrícula de imágenes, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
 - `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas e historial de aceptados), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
 
 ## Favicons y privacidad
