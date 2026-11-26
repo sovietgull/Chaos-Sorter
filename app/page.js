@@ -637,7 +637,7 @@ export default function Home() {
   const allChosen = (conflicts || []).every((c) => choices[c.code]);
 
   return (
-    <div className="wrap">
+    <div className={`wrap${mode === 'images' ? ' modo-imagenes' : ''}`}>
       <style>{'@keyframes cs-pulse{0%,100%{opacity:.55}50%{opacity:1}}'}</style>
       <header className="top">
         <div>

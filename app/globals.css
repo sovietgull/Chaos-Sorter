@@ -40,6 +40,10 @@ body {
 }
 
 .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+/* Vista de imágenes: la página se ensancha para que las cartas de la cuadrícula se lean bien,
+   pero SIN ocupar toda la ventana en escritorio: como mucho 1400 px y dejando siempre un
+   margen lateral (nunca por debajo del ancho normal, así que en móvil no cambia nada). */
+.wrap.modo-imagenes { max-width: max(980px, min(1400px, calc(100vw - 32px))); }
 
 /* ---- Barra de título superior de la app (todo el header es una barra de ventana) ---- */
 header.top {
@@ -187,11 +191,12 @@ th.chk, td.chk { width: 34px; padding-right: 0; }
 .bulkbar .danger { padding: 4px 12px; font-size: .8rem; }
 
 /* ---- Vista de imágenes del inventario (cuadrícula de cartas, solo fotos) ---- */
-/* Columnas automáticas de ~140 px mínimo; cada marco mantiene la proporción 488/680 de una carta */
+/* Columnas de ~200 px mínimo (con la página ensanchada salen cartas de ~210 px, legibles);
+   cada marco mantiene la proporción 488/680 de una carta */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
   /* Franja libre a la derecha para que el recuadro "Pedir" de la última columna
      no se salga del panel (el botón se dibuja FUERA de la carta, a su derecha) */
   padding-right: 58px;

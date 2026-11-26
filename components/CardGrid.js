@@ -6,15 +6,17 @@
 // No pide nada a Scryfall por su cuenta: reutiliza lib/cardImage, que primero usa el Scryfall ID
 // para armar la URL directa del CDN (cero llamadas a la API) y solo si no lo tiene recurre a
 // set+número o al nombre, pasando por el limitador (1 petición / 100 ms, pausa de 60 s ante 429)
-// y por la caché en memoria y del navegador. Siempre se pide la versión small (≈10 KB) y solo la
-// cara frontal. Si una imagen no existe o falla, queda el marco vacío con la misma proporción
-// (sin reintentos en bucle).
+// y por la caché en memoria y del navegador. Aquí se pide la versión NORMAL (≈672×936, la que
+// ya resuelve lib/cardImage) en lugar de la small, para que el texto de la carta se lea al
+// tamaño de la celda; sigue siendo lazy y solo la cara frontal. Si una imagen no existe o
+// falla, queda el marco vacío con la misma proporción (sin reintentos en bucle).
 
 import { useEffect, useState } from 'react';
 import { getCardImages } from '@/lib/cardImage';
 
-/** Una carta de la cuadrícula: marco de proporción fija con la imagen small dentro. */function CardCell({ card }) {
-  const [src, setSrc] = useState(undefined); // undefined = resolviendo, null = sin imagen
+/** Una carta de la cuadrícula: marco de proporción fija con la imagen normal dentro. */
+function CardCell({ card }) {
+  const [rutas, setRutas] = useState(undefined); // undefined = resolviendo, null = sin imagen
   const [loaded, setLoaded] = useState(false); // la imagen terminó de cargar
   const [failed, setFailed] = useState(false); // la imagen dio error: se queda el marco vacío
 
@@ -23,12 +25,12 @@ import { getCardImages } from '@/lib/cardImage';
   useEffect(() => {
     let live = true;
     getCardImages(card).then((r) => {
-      if (live) setSrc(r?.frontSmall || null);
+      if (live) setRutas(r || null);
     });
     return () => { live = false; };
   }, [card.uid]);
 
-  const url = failed ? null : src;
+  const url = failed || !rutas ? null : rutas.front;
   // El pulso dura mientras se resuelve la URL y mientras la imagen descarga (igual que CardPreview)
   const cargando = url !== null && !loaded;
   return (
