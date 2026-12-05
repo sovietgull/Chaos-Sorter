@@ -55,15 +55,15 @@ En "Agregar carta" (solo administradores), al escribir **3 o más letras** de un
 
 Hay dos accesos al escáner:
 
-- **Importar cartas → Escanear cartas:** escaneo múltiple y automático. Al poner una carta en la franja, el escáner la lee solo y la suma; no hay que pulsar "Capturar". Arriba se ve **cuántas cartas van** y el **nombre de la última**. Al cambiar de carta, la siguiente se agrega sola; **Quitar última** borra la última lectura y **Listo (N)** vuelve al cuadro de Importar con las líneas ya escritas en el formato `1 Nombre (SET) 123`. Después se elige el binder y se pulsa **Importar**.
+- **Importar cartas → Escanear cartas:** escaneo múltiple y automático. Al poner una carta en la franja, el escáner la lee solo y la suma; no hay que pulsar "Capturar". Arriba se ve **cuántas cartas van** y el **nombre de la última**. Cada carta confirmada se escribe sola en el cuadro de Importar en el formato `1 Nombre (SET) 123`, sin pulsar "Listo"; **Quitar última** borra la última lectura y **Terminar** cierra el escáner. Después se elige el binder y se pulsa **Importar**.
 - **Agregar carta → ícono QR** dentro de la caja de texto: escaneo de una sola carta. Al reconocerla se muestra la miniatura con el set y el número y **la caja de Agregar se completa sola**; **Usar esta carta** cierra el escáner. El usuario elige el binder y pulsa **Agregar**: el escáner no guarda nada por su cuenta.
 
 Cómo funciona:
 
 - Usa la **cámara trasera** del celular (`facingMode: environment`) y la **webcam** en la computadora. El navegador pide el permiso recién al abrir el escáner, nunca al cargar la página.
 - Se apunta el **nombre** de la carta a la franja amarilla. Solo se recorta esa banda y se lee con **OCR** (Tesseract.js); el texto se corrige con el endpoint difuso de Scryfall (`/cards/named?fuzzy=`), que devuelve el set y el número exactos.
-- El escaneo es **continuo**: la cámara mira la banda cada pocos cientos de milisegundos y solo hace OCR cuando la imagen cambia (o cada 3 segundos). Una carta se agrega recién cuando se lee igual en **dos pasadas seguidas**, para no agregar una lectura mientras la carta se está acomodando.
-- **No se duplica la misma carta**: una vez agregada, se ignora mientras siga enfrente. Cuando la sacás, se libera y podés escanear otra (incluso la misma carta de nuevo).
+- El escaneo es **continuo**: la cámara mira la banda cada pocos cientos de milisegundos, espera a que la imagen se quede quieta y solo hace OCR cuando la imagen cambió (o cada 3 segundos). Hace **una sola lectura por carta**; si la carta se mueve durante la lectura, descarta el resultado y lo intenta de nuevo, en lugar de exigir una segunda confirmación.
+- **No se duplica la misma carta**: una vez agregada, se ignora mientras siga enfrente. Cuando la sacas, se libera y puedes escanear otra (incluso la misma carta de nuevo).
 - Si la lectura falla, el escáner sigue intentando solo. Los botones **Subir foto** y **Escribir nombre** quedan como alternativas manuales, pero no son parte del flujo normal.
 - La cámara y el OCR se apagan al cerrar el escáner. El motor OCR (unos 6,6 MB en la primera lectura) se descarga **solo al abrir el escáner**, no en la carga inicial, y se reutiliza mientras el cuadro está abierto.
 - La cámara necesita **HTTPS o localhost**. Si la app se abre por `http://192.168.x.x` en el celular, el navegador no dará acceso; en ese caso se puede subir una foto.

@@ -144,6 +144,8 @@ export default function Home() {
 
   // Escáner de cartas: null (cerrado), 'multi' (Importar) o 'single' (Agregar carta)
   const [scanner, setScanner] = useState(null);
+  const scanBaseRef = useRef(''); // texto que ya había en Importar al abrir el escáner
+  const scanCountRef = useRef(0); // cartas escaneadas en esta sesión
 
   const [importText, setImportText] = useState('');
   const [importBinder, setImportBinder] = useState('');
@@ -153,6 +155,13 @@ export default function Home() {
   const [conflicts, setConflicts] = useState(null); // binders del archivo que ya existen
   const [choices, setChoices] = useState({}); // código -> 'merge' | 'overwrite'
   const [busy, setBusy] = useState(false);
+
+  // Cada vez que el escáner agrega o quita una carta, se actualiza el cuadro de Importar.
+  const scanLineas = useCallback((lineas) => {
+    scanCountRef.current = lineas.length;
+    setImportText(unirLineas(lineas, scanBaseRef.current));
+    setFilename('');
+  }, []);
 
   // Vista previa de la carta (solo invitados)
   const HOVER_DELAY = 230;
@@ -585,20 +594,34 @@ export default function Home() {
     resetImportState();
   }
 
-  // Al cerrar el escáner: en modo múltiple suma las líneas al texto de Importar;
-  // en modo simple completa la caja de "Agregar carta". Nunca importa ni guarda solo.
-  function scanListo(resultado) {
-    setScanner(null);
-    if (Array.isArray(resultado)) {
-      if (!resultado.length) return;
-      setImportText((prev) => unirLineas(resultado, prev));
-      setFilename('');
+  // Abre el escáner. En modo múltiple guarda el texto que ya había en Importar
+  // para ir agregando las cartas escaneadas sin pisarlo.
+  function abrirEscaner(modo) {
+    if (modo === 'multi') {
+      scanBaseRef.current = importText;
+      scanCountRef.current = 0;
       resetImportState();
+      setImportMsg(null);
+    }
+    setScanner(modo);
+  }
+
+  // Al cerrar el escáner de varias cartas, las líneas ya están en el cuadro de Importar.
+  function cerrarEscaner() {
+    const modo = scanner;
+    setScanner(null);
+    if (modo === 'multi' && scanCountRef.current > 0) {
       setImportMsg({
         type: 'ok',
-        text: `Se agregaron ${resultado.length} ${resultado.length === 1 ? 'carta escaneada' : 'cartas escaneadas'} al texto. Elegí el binder y pulsá Importar.`,
+        text: 'Cartas escaneadas listas en el cuadro. Elige el binder y pulsa Importar.',
       });
-    } else if (typeof resultado === 'string' && resultado) {
+    }
+  }
+
+  // En modo simple, "Usar esta carta" completa la caja de Agregar y cierra el escáner.
+  function scanListo(resultado) {
+    setScanner(null);
+    if (typeof resultado === 'string' && resultado) {
       setNewName(resultado);
       setAddMsg(null);
     }
@@ -716,7 +739,7 @@ export default function Home() {
                 value={newName}
                 onChange={setNewName}
                 placeholder="2 Cyclonic Rift (RVR) 40 *F*"
-                onScan={() => setScanner('single')}
+                onScan={() => abrirEscaner('single')}
               />
               <div style={{ width: 200 }}>
                 <input
@@ -770,7 +793,7 @@ export default function Home() {
             {!importBinderOk && <div className="hint warn" style={{ marginBottom: 8 }}>⚠ El binder debe tener el formato AA-001.</div>}
             <textarea rows={6} placeholder={EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); resetImportState(); }} />
             <div className="row" style={{ marginTop: 10 }}>
-              <button type="button" className="ghost" onClick={() => setScanner('multi')}>
+              <button type="button" className="ghost" onClick={() => abrirEscaner('multi')}>
                 Escanear cartas
               </button>
               <button disabled={busy || !importText.trim() || !importBinderOk || !!conflicts} onClick={() => doImport()}>Importar</button>
@@ -1215,9 +1238,10 @@ export default function Home() {
       {isAdmin && scanner && (
         <CardScanner
           modo={scanner}
-          onCerrar={() => setScanner(null)}
+          onCerrar={cerrarEscaner}
           onListo={scanListo}
           onDetectar={(linea) => { setNewName(linea); setAddMsg(null); }}
+          onLineas={scanLineas}
         />
       )}
 

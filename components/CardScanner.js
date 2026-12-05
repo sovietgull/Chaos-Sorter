@@ -2,17 +2,20 @@
 
 // Escáner de cartas con la cámara del dispositivo y OCR en el navegador.
 //  - modo "multi": escanea varias cartas seguidas y las agrega solo.
-//  - modo "single": escanea una carta y la muestra para confirmar con "Usar".
+//  - modo "single": escanea una carta y completa la caja de Agregar.
 //
-// El escaneo es AUTOMÁTICO: un bucle mira la banda del nombre cada pocos cientos de
-// milisegundos. Para no gastar CPU cuando nada cambia, compara una firma chica del
-// cuadro; si la imagen cambió (o pasaron 3 s) hace OCR. Una carta se agrega recién
-// cuando se lee igual en DOS pasadas seguidas, y no se vuelve a agregar mientras
-// siga siendo la misma carta enfrente. Cuando la carta desaparece, se libera para
-// poder escanear otra (incluso si es la misma carta otra vez).
+// El escaneo es AUTOMÁTICO y de una sola lectura por carta:
+//  1. mira la banda del nombre y espera a que la imagen esté quieta;
+//  2. compara una firma chica del cuadro para no hacer OCR si nada cambió;
+//  3. hace OCR una vez y, si la carta se movió durante la lectura, descarta el resultado;
+//  4. agrega la carta y no la vuelve a agregar mientras siga siendo la misma enfrente.
+// Cuando la carta desaparece, se libera para poder escanear otra (incluso la misma).
 //
-// El motor OCR (tesseract.js) se carga recién al abrir el escáner y se apaga al
-// cerrarlo. La cámara también se libera al cerrar o al ocultar la pestaña.
+// En modo "multi" cada carta confirmada se envía al cuadro de Importar al instante:
+// no hay que pulsar "Listo". En modo "single" se completa la caja de Agregar sola.
+//
+// El motor OCR (tesseract.js) se precarga al abrir el escáner y se apaga al cerrarlo.
+// La cámara también se libera al cerrar o al ocultar la pestaña.
 // Solo se usa desde el panel de administrador; el servidor vuelve a validar la
 // sesión en /api/lookup?scan=1.
 
@@ -47,11 +50,14 @@ const estiloBanda = {
   height: `${BANDA.h * 100}%`,
 };
 
-const ESPERA_ENTRE_LECTURAS = 550; // pausa después de cada OCR
-const ESPERA_SIN_CAMBIOS = 350; // pausa cuando la imagen no cambió (sin OCR)
+const ESPERA_ENTRE_LECTURAS = 300; // pausa después de cada OCR
+const ESPERA_SIN_CAMBIOS = 250; // pausa cuando la imagen no cambió (sin OCR)
+const ESPERA_MOVIMIENTO = 140; // pausa mientras la imagen se está moviendo
 const FORZAR_OCR_MS = 3000; // aunque no cambie la imagen, reintenta cada 3 s
-const PAUSA_TRAS_AGREGAR = 1600; // deja mover la carta antes de volver a leer
-const DIFERENCIA_FIRMA = 6; // cuánto tiene que cambiar la imagen para volver a leer
+const PAUSA_TRAS_AGREGAR = 700; // deja cambiar de carta antes de volver a leer
+const DIFERENCIA_FIRMA = 9; // cuánto tiene que cambiar la imagen para volver a leer
+const MOVIMIENTO_FIRMA = 7; // cambio entre dos miradas seguidas = se está moviendo
+const MOVIMIENTO_OCR = 15; // cambio durante el OCR para descartar la lectura (tolera luz)
 const FALLOS_PARA_LIBERAR = 3; // lecturas seguidas sin carta para permitir la misma de nuevo
 const FIRMA_ANCHO = 24;
 const FIRMA_ALTO = 8;
@@ -87,7 +93,8 @@ function recortar(origen, region) {
   };
   if (r.w < 8 || r.h < 8) return null;
 
-  const escala = Math.min(2, Math.max(0.2, 1100 / r.w));
+  // Suficiente resolución para el nombre sin inflar el trabajo del OCR.
+  const escala = Math.min(1.5, Math.max(1, 800 / r.w));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(r.w * escala));
   canvas.height = Math.max(1, Math.round(r.h * escala));
@@ -136,10 +143,10 @@ function diferenciaFirma(a, b) {
 function mensajeCamara(e) {
   const nombre = e?.name || '';
   if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
-    return 'Permiso de cámara denegado. Habilitalo en el navegador y volvé a intentar.';
+    return 'Permiso de cámara denegado. Habilítalo en el navegador y vuelve a intentar.';
   }
   if (nombre === 'NotFoundError' || nombre === 'OverconstrainedError') {
-    return 'No se encontró una cámara en este dispositivo. Podés subir una foto.';
+    return 'No se encontró una cámara en este dispositivo. Puedes subir una foto.';
   }
   if (nombre === 'NotReadableError') return 'La cámara está siendo usada por otra aplicación.';
   return e?.message || 'No se pudo abrir la cámara.';
@@ -148,7 +155,7 @@ function mensajeCamara(e) {
 function mensajeError(e) {
   const texto = String(e?.message || e || '');
   if (/fetch|network|load|404|import|worker/i.test(texto)) {
-    return 'No se pudo cargar el lector OCR. Revisá la conexión y reintentá.';
+    return 'No se pudo cargar el lector OCR. Revisa la conexión y reintenta.';
   }
   return texto || 'No se pudo leer la carta.';
 }
@@ -157,7 +164,7 @@ function claveDe(carta) {
   return `${carta.name}|${carta.set}|${carta.number}`.toLowerCase();
 }
 
-export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
+export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onLineas }) {
   const [camaraLista, setCamaraLista] = useState(false);
   const [camaraIniciando, setCamaraIniciando] = useState(true);
   const [errorCamara, setErrorCamara] = useState('');
@@ -165,7 +172,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
   const [ocupado, setOcupado] = useState(false); // operación manual (foto o búsqueda)
   const [autoLeyendo, setAutoLeyendo] = useState(false);
   const [progreso, setProgreso] = useState('');
-  const [estadoAuto, setEstadoAuto] = useState('Acercá una carta a la franja.');
+  const [estadoAuto, setEstadoAuto] = useState('Acerca una carta a la franja.');
   const [mensaje, setMensaje] = useState(null);
   const [editando, setEditando] = useState(false);
   const [textoManual, setTextoManual] = useState('');
@@ -187,12 +194,17 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
   const procesandoRef = useRef(false);
   const pausaManualRef = useRef(false);
   const pausaHastaRef = useRef(0);
-  const firmaRef = useRef(null);
+  const firmaRef = useRef(null); // firma del último cuadro leído con OCR
+  const firmaTickRef = useRef(null); // firma del último vistazo (para detectar movimiento)
   const ultimoOcrRef = useRef(0);
-  const forzarProximoRef = useRef(false);
   const ultimaClaveRef = useRef('');
-  const candidatoRef = useRef(null); // { clave, carta } a confirmar en la próxima lectura
   const fallosRef = useRef(0);
+
+  // Cada vez que cambia la lista del modo múltiple, se envía al cuadro de Importar.
+  useEffect(() => {
+    if (modo !== 'multi' || !onLineas) return;
+    onLineas(escaneadas.map((e) => e.linea));
+  }, [escaneadas, modo, onLineas]);
 
   // ---------- Cámara ----------
 
@@ -211,12 +223,12 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
   function iniciarBucle() {
     if (!vivoRef.current) return;
     firmaRef.current = null;
+    firmaTickRef.current = null;
     ultimoOcrRef.current = 0;
-    forzarProximoRef.current = false;
-    candidatoRef.current = null;
+    pausaHastaRef.current = 0;
     fallosRef.current = 0;
     bucleActivoRef.current = true;
-    programarBucle(500);
+    programarBucle(350);
   }
 
   function detenerCamara() {
@@ -238,11 +250,11 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
 
     try {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        setErrorCamara('Este navegador no permite usar la cámara. Podés subir una foto.');
+        setErrorCamara('Este navegador no permite usar la cámara. Puedes subir una foto.');
         return;
       }
       if (!window.isSecureContext) {
-        setErrorCamara('La cámara necesita HTTPS o localhost. Si abriste la app por IP, usá https:// o subí una foto.');
+        setErrorCamara('La cámara necesita HTTPS o localhost. Si abriste la app por IP, usa https:// o sube una foto.');
         return;
       }
 
@@ -305,6 +317,11 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
           },
         })
       )
+      // Una sola línea de texto: más rápido y más preciso que el modo automático.
+      .then(async (worker) => {
+        try { await worker.setParameters({ tessedit_pageseg_mode: '7' }); } catch {}
+        return worker;
+      })
       .then((worker) => {
         if (!vivoRef.current) {
           worker.terminate().catch(() => {});
@@ -333,7 +350,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
       if (!r.ok) return { error: r.data?.error || 'No se encontró la carta.' };
       return { carta: r.data };
     } catch {
-      return { error: 'No se pudo consultar el catálogo. Revisá la conexión.' };
+      return { error: 'No se pudo consultar el catálogo. Revisa la conexión.' };
     }
   }
 
@@ -342,27 +359,26 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
     if (!carta?.name) return;
     const clave = claveDe(carta);
     ultimaClaveRef.current = clave;
-    candidatoRef.current = null;
     fallosRef.current = 0;
     setMensaje(null);
     if (modo === 'single') {
-      const linea = formatearLinea(carta);
       setEncontrada(carta);
       // La caja de "Agregar carta" se completa sola; el usuario solo elige el binder.
-      if (onDetectar) onDetectar(linea);
+      if (onDetectar) onDetectar(formatearLinea(carta));
       setMensaje({ tipo: 'ok', texto: `Encontrada: ${carta.name} · ${carta.set} ${carta.number}` });
-      setEstadoAuto('Carta detectada. Ya se completó la caja de Agregar. Pulsá "Usar esta carta" para cerrar.');
+      setEstadoAuto('Carta detectada. Ya se completó la caja de Agregar. Pulsa "Usar esta carta" para cerrar.');
     } else {
       setEscaneadas((prev) => [...prev, { nombre: carta.name, linea: formatearLinea(carta) }]);
       setUltimo(carta.name);
       setMensaje({ tipo: 'ok', texto: `Agregada: ${carta.name}` });
-      setEstadoAuto('Agregada. Cambiá la carta para escanear la siguiente.');
+      setEstadoAuto('Agregada. Cambia la carta para escanear la siguiente.');
     }
     pausaHastaRef.current = Date.now() + PAUSA_TRAS_AGREGAR;
   }
 
-  // Lee un cuadro de la cámara y decide si hay que agregar una carta.
-  async function procesarAuto(video, region) {
+  // Lee un cuadro y devuelve { carta }, { fallo }, { movido } o { fatal }.
+  // No agrega nada: el bucle decide después de comprobar que la carta no se movió.
+  async function procesarAuto(video, region, firmaAntes) {
     setAutoLeyendo(true);
     setEstadoAuto('Leyendo carta…');
 
@@ -370,18 +386,18 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
     try {
       worker = await crearWorker();
     } catch (e) {
-      if (!vivoRef.current) return;
+      if (!vivoRef.current) return {};
       setAutoLeyendo(false);
       setErrorOcr(true);
       setMensaje({ tipo: 'bad', texto: mensajeError(e) });
       setEstadoAuto('No se pudo iniciar el OCR.');
       detenerBucle();
-      return;
+      return { fatal: true };
     }
-    if (!vivoRef.current) return;
+    if (!vivoRef.current) return {};
     if (!worker) {
       setAutoLeyendo(false);
-      return;
+      return {};
     }
 
     let texto = '';
@@ -395,74 +411,41 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
       texto = '';
     }
 
-    if (!vivoRef.current) return;
+    if (!vivoRef.current) return {};
     setAutoLeyendo(false);
     setProgreso('');
 
+    // Si la imagen cambió mientras hacíamos OCR, la lectura puede ser borrosa.
+    let firmaDespues = null;
+    try { firmaDespues = firmaBanda(video, region); } catch {}
+    if (firmaAntes && firmaDespues && diferenciaFirma(firmaAntes, firmaDespues) >= MOVIMIENTO_OCR) {
+      return { movido: true };
+    }
+
     // Si el usuario abrió el modo manual o subió una foto mientras leíamos, no apliques.
-    if (pausaManualRef.current) return;
+    if (pausaManualRef.current) return {};
 
     const nombre = limpiarNombre(texto);
     if (!nombre || nombre.length < 3) {
-      fallosRef.current++;
-      candidatoRef.current = null;
-      if (fallosRef.current >= FALLOS_PARA_LIBERAR) {
-        ultimaClaveRef.current = '';
-        setEstadoAuto('Acercá una carta a la franja.');
-      } else {
-        setEstadoAuto('No se reconoció; seguimos buscando…');
-      }
-      return;
+      return { fallo: 'No se reconoció; seguimos buscando…' };
     }
 
     const res = await consultarCarta(nombre);
-    if (!vivoRef.current || pausaManualRef.current) return;
-    if (res.error) {
-      fallosRef.current++;
-      candidatoRef.current = null;
-      if (fallosRef.current >= FALLOS_PARA_LIBERAR) {
-        ultimaClaveRef.current = '';
-        setEstadoAuto('No se encontró; probá con más luz o corregí el nombre.');
-      } else {
-        setEstadoAuto('No se encontró; seguimos buscando…');
-      }
-      return;
-    }
-
-    const carta = res.carta;
-    const clave = claveDe(carta);
-    fallosRef.current = 0;
-
-    // La misma carta sigue enfrente: no se agrega de nuevo.
-    if (clave === ultimaClaveRef.current) {
-      candidatoRef.current = null;
-      setEstadoAuto('Misma carta; cambiá la carta para continuar.');
-      return;
-    }
-
-    // Se exige leer la misma carta en dos pasadas seguidas para evitar falsos positivos
-    // mientras la carta se está acomodando o moviendo.
-    if (candidatoRef.current?.clave !== clave) {
-      candidatoRef.current = { clave, carta };
-      forzarProximoRef.current = true;
-      setEstadoAuto(`Confirmando ${carta.name}…`);
-      return;
-    }
-
-    candidatoRef.current = null;
-    aplicarCarta(carta);
+    if (!vivoRef.current || pausaManualRef.current) return {};
+    if (res.error) return { fallo: 'No se encontró; sigue intentando…' };
+    return { carta: res.carta };
   }
 
-  // Bucle: mira el cuadro, evita OCR si la imagen no cambió y vuelve a programarse.
+  // Bucle: espera que la imagen se quede quieta, evita OCR si no cambió y lee una vez.
   function bucle() {
     if (!vivoRef.current || !bucleActivoRef.current) return;
     const video = videoRef.current;
     if (!video || !video.videoWidth || pausaManualRef.current || Date.now() < pausaHastaRef.current) {
-      programarBucle(400);
+      programarBucle(350);
       return;
     }
     if (procesandoRef.current) {
-      programarBucle(300);
+      programarBucle(250);
       return;
     }
 
@@ -470,19 +453,64 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
     let firma = null;
     try { firma = firmaBanda(video, region); } catch { firma = null; }
     const ahora = Date.now();
-    const forzar = forzarProximoRef.current || !ultimoOcrRef.current || ahora - ultimoOcrRef.current >= FORZAR_OCR_MS;
-    if (!forzar && diferenciaFirma(firmaRef.current, firma) < DIFERENCIA_FIRMA) {
+    const forzar = !ultimoOcrRef.current || ahora - ultimoOcrRef.current >= FORZAR_OCR_MS;
+
+    // Mientras la imagen se mueve, no gastamos OCR: esperamos a que se quede quieta.
+    const anterior = firmaTickRef.current;
+    firmaTickRef.current = firma;
+    if (!forzar && anterior && diferenciaFirma(anterior, firma) >= MOVIMIENTO_FIRMA) {
+      programarBucle(ESPERA_MOVIMIENTO);
+      return;
+    }
+
+    const cambio = !firmaRef.current || diferenciaFirma(firmaRef.current, firma) >= DIFERENCIA_FIRMA;
+    if (!forzar && !cambio) {
       programarBucle(ESPERA_SIN_CAMBIOS);
       return;
     }
 
-    forzarProximoRef.current = false;
     procesandoRef.current = true;
-    procesarAuto(video, region)
+    let firmaResultado = firma;
+    let actualizarFirma = true;
+    procesarAuto(video, region, firma)
+      .then((res) => {
+        if (!vivoRef.current || res?.fatal) return;
+
+        if (res?.movido) {
+          actualizarFirma = false; // se movió: no marques este cuadro como leído
+          setEstadoAuto('La carta se movió; sigue intentando…');
+          return;
+        }
+
+        firmaResultado = firma;
+
+        if (res?.fallo) {
+          fallosRef.current++;
+          if (fallosRef.current >= FALLOS_PARA_LIBERAR) {
+            // Sin carta durante varias lecturas: se libera para poder repetir la misma.
+            ultimaClaveRef.current = '';
+            setEstadoAuto('Acerca una carta a la franja.');
+          } else {
+            actualizarFirma = false; // reintenta enseguida sin esperar los 3 s
+            setEstadoAuto(res.fallo);
+          }
+          return;
+        }
+
+        if (res?.carta) {
+          const clave = claveDe(res.carta);
+          fallosRef.current = 0;
+          if (clave === ultimaClaveRef.current) {
+            setEstadoAuto('Misma carta; cambia la carta para continuar.');
+            return;
+          }
+          aplicarCarta(res.carta);
+        }
+      })
       .catch(() => {})
       .finally(() => {
         procesandoRef.current = false;
-        firmaRef.current = firma;
+        if (actualizarFirma) firmaRef.current = firmaResultado;
         ultimoOcrRef.current = Date.now();
         programarBucle(ESPERA_ENTRE_LECTURAS);
       });
@@ -495,20 +523,20 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
     pausaManualRef.current = true;
     setTextoManual('');
     setEditando(true);
-    setEstadoAuto('Escaneo pausado mientras corregís el nombre.');
+    setEstadoAuto('Escaneo pausado mientras corriges el nombre.');
   }
 
   function cerrarManual() {
     setEditando(false);
     pausaManualRef.current = false;
-    setEstadoAuto('Acercá una carta a la franja.');
-    programarBucle(300);
+    setEstadoAuto('Acerca una carta a la franja.');
+    programarBucle(250);
   }
 
   async function buscarManual() {
     const nombre = textoManual.trim();
     if (nombre.length < 3) {
-      setMensaje({ tipo: 'warn', texto: 'Escribí al menos 3 letras del nombre.' });
+      setMensaje({ tipo: 'warn', texto: 'Escribe al menos 3 letras del nombre.' });
       return;
     }
 
@@ -526,8 +554,8 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
     aplicarCarta(res.carta);
     setEditando(false);
     pausaManualRef.current = false;
-    setEstadoAuto(modo === 'single' ? 'Carta detectada.' : 'Agregada. Acercá la siguiente.');
-    programarBucle(400);
+    setEstadoAuto(modo === 'single' ? 'Carta detectada.' : 'Agregada. Acerca la siguiente.');
+    programarBucle(300);
   }
 
   async function onArchivo(e) {
@@ -559,12 +587,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
       // Foto subida: se lee la mitad superior, donde está el nombre y con más tamaño.
       const region = { x: 0, y: 0, w: ancho, h: alto * 0.5 };
 
-      let worker;
-      try {
-        worker = await crearWorker();
-      } catch (err) {
-        throw err;
-      }
+      const worker = await crearWorker();
       if (!worker) return;
 
       const canvas = recortar(fuente, region);
@@ -574,7 +597,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
 
       const nombre = limpiarNombre(data?.text || '');
       if (!nombre) {
-        setMensaje({ tipo: 'warn', texto: 'No se pudo leer el nombre en la foto. Probá con otra foto o escribilo a mano.' });
+        setMensaje({ tipo: 'warn', texto: 'No se pudo leer el nombre en la foto. Prueba con otra foto o escríbelo a mano.' });
         setEstadoAuto('No se reconoció la foto.');
         return;
       }
@@ -600,7 +623,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
         setOcupado(false);
         setProgreso('');
         pausaManualRef.current = false;
-        programarBucle(600);
+        programarBucle(400);
       }
     }
   }
@@ -616,23 +639,18 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
     setMensaje(null);
     setEstadoAuto('Reiniciando escaneo…');
     terminarWorker();
-    candidatoRef.current = null;
     fallosRef.current = 0;
     firmaRef.current = null;
+    firmaTickRef.current = null;
     ultimoOcrRef.current = 0;
     pausaHastaRef.current = 0;
-    forzarProximoRef.current = false;
-    if (!bucleActivoRef.current) bucleActivoRef.current = true;
+    bucleActivoRef.current = true;
     programarBucle(200);
   }
 
   function usarEncontrada() {
     if (!encontrada) return;
     onListo(formatearLinea(encontrada));
-  }
-
-  function finalizar() {
-    onListo(escaneadas.map((e) => e.linea));
   }
 
   function cerrar() {
@@ -644,6 +662,8 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
   useEffect(() => {
     vivoRef.current = true;
     iniciarCamara();
+    // Precarga el OCR mientras el usuario acomoda la primera carta.
+    crearWorker().catch(() => {});
 
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -653,7 +673,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
       if (!document.hidden) return;
       detenerCamara();
       if (vivoRef.current) {
-        setErrorCamara('La cámara se detuvo al cambiar de pestaña. Pulsá "Activar cámara".');
+        setErrorCamara('La cámara se detuvo al cambiar de pestaña. Pulsa "Activar cámara".');
       }
     };
 
@@ -672,7 +692,6 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
   }, []);
 
   const titulo = modo === 'single' ? 'Escanear una carta' : 'Escanear varias cartas';
-  const textoBotonListo = `Listo (${escaneadas.length})`;
 
   return (
     <div
@@ -697,7 +716,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
           <div className="scan-guia">
             <div className="scan-marco" style={estiloGuia}>
               <div className="scan-banda" style={estiloBanda} />
-              <span className="scan-guia-texto">Poné el nombre en la franja amarilla</span>
+              <span className="scan-guia-texto">Coloca el nombre en la franja amarilla</span>
             </div>
           </div>
 
@@ -729,7 +748,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
         {editando && (
           <div className="scan-manual">
             <label className="small" htmlFor="scan-nombre">
-              Corregí el nombre que leyó el escáner:
+              Corrige el nombre que leyó el escáner:
             </label>
             <div className="row">
               <input
@@ -791,14 +810,14 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar }) {
             Escribir nombre
           </button>
           {modo === 'multi' && (
-            <button type="button" onClick={finalizar} disabled={ocupado || !escaneadas.length}>
-              {textoBotonListo}
+            <button type="button" onClick={cerrar}>
+              Terminar
             </button>
           )}
         </div>
 
         <div className="scan-pie small">
-          El escaneo es automático: acercá una carta a la franja y esperá la confirmación. La cámara solo se usa mientras este cuadro está abierto.
+          El escaneo es automático: acerca una carta a la franja y espera la confirmación. Las cartas se agregan solas al cuadro de Importar. La cámara solo se usa mientras este cuadro está abierto.
         </div>
       </div>
     </div>
