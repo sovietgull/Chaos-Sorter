@@ -21,18 +21,21 @@ export async function GET(req) {
     const set = String(params.get('set') || '').trim();
     const number = String(params.get('number') || '').trim();
     const code = String(params.get('code') || '').trim();
+    // Filtro para la búsqueda aproximada por nombre: NO es una búsqueda por
+    // código (así un set dudoso no devuelve una carta que no corresponde).
+    const setFiltro = String(params.get('setFiltro') || '').trim();
 
     if (!name && !set && !number && !code) {
       return NextResponse.json({ error: 'Falta el nombre o el código de la carta' }, { status: 400 });
     }
-    if (name.length > 120 || code.length > 400 || set.length > 8 || number.length > 12) {
+    if (name.length > 120 || code.length > 400 || set.length > 8 || setFiltro.length > 8 || number.length > 12) {
       return NextResponse.json({ error: 'Los datos de la carta son demasiado largos' }, { status: 400 });
     }
     if (!code && !set && !number && name.length < 3) {
       return NextResponse.json({ error: 'El nombre es demasiado corto' }, { status: 400 });
     }
 
-    const carta = await suggestCard({ name, set, number, codeText: code });
+    const carta = await suggestCard({ name, set, number, codeText: code, setFiltro });
     if (carta.error) {
       return NextResponse.json({ error: carta.error, parsed: carta.parsed }, { status: carta.status || 404 });
     }

@@ -634,12 +634,13 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     if (worker) worker.terminate().catch(() => {});
   }
 
-  async function consultarCarta({ name = '', set = '', number = '', code = '' } = {}) {
+  async function consultarCarta({ name = '', set = '', number = '', code = '', setFiltro = '' } = {}) {
     const params = new URLSearchParams({ scan: '1' });
     if (name) params.set('name', name);
     if (set) params.set('set', set);
     if (number) params.set('number', number);
     if (code) params.set('code', code);
+    if (setFiltro) params.set('setFiltro', setFiltro);
     try {
       const r = await api('/api/lookup?' + params.toString());
       if (!r.ok) return { error: r.data?.error || 'No se encontró la carta.', parsed: r.data?.parsed };
@@ -700,6 +701,8 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     let parsed = null;
     let textoCodigo = '';
     let intentos = 0;
+    let cartaMedia = null;
+    let parsedMedia = null;
     const vistos = new Set();
     for (const region of candidatas) {
       if (!vivoRef.current) return { cancelado: true };
@@ -735,14 +738,28 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
       setEstadoAuto('Buscando por código…');
       const res = await consultarCarta({ code: texto.slice(0, 400) });
       if (!vivoRef.current || pausaManualRef.current) return { cancelado: true };
+      // En una respuesta exitosa el parsed viaja dentro de la carta.
+      const parsedLeido = res.carta?.parsed || res.parsed || null;
+      parsed = parsedLeido || parsed;
       if (res.carta) {
-        setAutoLeyendo(false);
-        setProgreso('');
-        return { carta: res.carta, source: 'code', confianza: res.carta.confianza || 'media' };
+        // Una lectura exacta (set + número + idioma) gana enseguida. Una
+        // lectura media se guarda y se sigue probando: puede ser ruido del
+        // arte y el recorte siguiente (o el de respaldo) leer la línea real.
+        if (res.carta.confianza === 'alta') {
+          setAutoLeyendo(false);
+          setProgreso('');
+          return { carta: res.carta, source: 'code', confianza: 'alta', parsed };
+        }
+        if (!cartaMedia) {
+          cartaMedia = res.carta;
+          parsedMedia = parsedLeido || parsed;
+        }
       }
-      parsed = res.parsed || parsed;
     }
 
+    if (cartaMedia) {
+      return { carta: cartaMedia, source: 'code', confianza: 'media', parsed: parsedMedia || parsed };
+    }
     return { parsed, codigo: textoCodigo };
   }
 
@@ -816,17 +833,19 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     const letrasNombre = nombre ? (nombre.match(/[A-Za-z]/g) || []).length : 0;
     const nombreUtil = letrasNombre >= 6;
 
-    // Código dudoso: si el nombre no se pudo leer o coincide con la carta del
-    // código, se acepta; si el nombre es claro pero no coincide, se busca por
-    // nombre y número y, si tampoco aparece, se descarta la lectura.
-    if (cartaCodigo && (!nombreUtil || similitudNombre(nombre, cartaCodigo.name) >= 0.55)) {
+    // Código dudoso: solo se acepta si el nombre se leyó y coincide. Si el
+    // nombre es ilegible, no se agrega a ciegas: se intenta nombre + número y,
+    // si tampoco alcanza, se descarta la lectura (mejor reintentar que sumar
+    // una carta equivocada por un reflejo).
+    if (cartaCodigo && nombreUtil && similitudNombre(nombre, cartaCodigo.name) >= 0.55) {
       return { carta: cartaCodigo, source: 'code', confianza: porCodigo.confianza };
     }
 
-    if (nombre && nombre.length >= 3) {
+    // Sin un nombre mínimamente legible no se arriesga una búsqueda difusa.
+    if (nombreUtil && nombre.length >= 3) {
       setEstadoAuto('Buscando por nombre…');
       const numero = numeroParaNombre(parsed);
-      const res = await consultarCarta({ name: nombre, number: numero });
+      const res = await consultarCarta({ name: nombre, number: numero, setFiltro: parsed?.set || '' });
       if (!vivoRef.current || pausaManualRef.current) return {};
       if (res.carta) return { carta: res.carta, source: res.carta.source || 'name' };
     }
