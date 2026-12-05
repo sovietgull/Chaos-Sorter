@@ -41,6 +41,14 @@ Al actualizar a esta versión, el inventario único anterior pasa solo al admini
 - Si se deja vacío, las cartas van al binder con menos copias (o `AA-001` si no hay ninguno) y la app informa cuál.
 - Un CSV/JSON con binders (columna `Binder Name` de ManaBox o clave `binder`) los respeta. Si el binder ya existe en el inventario, la app pregunta por cada uno: **Unir** (suma) o **Sobreescribir** (reemplaza el contenido, mismo código).
 
+## Sugerencias al agregar una carta
+
+En "Agregar carta" (solo administradores), al escribir **3 o más letras** de un nombre la caja muestra un desplegable con las **impresiones que existen en Scryfall**, de la más nueva a la más vieja: miniatura, código de set, nombre del set, número de coleccionista, rareza y año (hasta 175, el límite de una consulta; si la carta tiene más, se avisa al pie). Arriba aparecen los **nombres alternativos** que empiezan con lo escrito.
+
+- Al hacer clic en una impresión (o elegirla con las flechas ↑/↓ y **Enter**) se completa la línea con cantidad, nombre, `(SET)` y número, conservando la cantidad ya escrita. Después se pulsa **Agregar** como siempre, así queda guardado ese set y número exactos.
+- Si la línea ya tiene un set entre paréntesis no se consulta nada. Un clic fuera o **Esc** cierra la lista; **Enter** sin una impresión resaltada agrega la carta como antes.
+- La consulta la hace el servidor (`/api/lookup`, solo administradores) con una **caché de 10 minutos** para no repetir búsquedas mientras se escribe. Si Scryfall limita las consultas o no responde, el formulario sigue funcionando escribiendo el nombre a mano.
+
 ## Pestañas y pedidos de cartas
 
 Debajo del encabezado hay dos pestañas: **Inventario** (todo lo de siempre) y **Solicitadas** (pedidos de cartas).
@@ -60,9 +68,9 @@ Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar
 ## Estructura del código
 
 - `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar, pestañas y pedidos).
-- `app/api/*`: la API (`cards`, `import`, `backfill`, `users`, `requests`, `login`, `logout`). Cada archivo explica arriba qué hace.
-- `components/`: partes de la pantalla (Login, panel de administradores, vista previa de carta, cuadrícula de imágenes, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
-- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas e historial de aceptados), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
+- `app/api/*`: la API (`cards`, `lookup`, `import`, `backfill`, `users`, `requests`, `login`, `logout`). Cada archivo explica arriba qué hace.
+- `components/`: partes de la pantalla (Login, panel de administradores, caja de agregar con sugerencias, vista previa de carta, cuadrícula de imágenes, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
+- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas e historial de aceptados), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `printings.js` (sugerencias de impresiones al agregar), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
 
 ## Favicons y privacidad
 

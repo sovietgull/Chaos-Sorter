@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { AdminsPanel } from '@/components/AdminsPanel';
 import { CardGrid } from '@/components/CardGrid';
 import { CardPreview } from '@/components/CardPreview';
+import { CardSuggest } from '@/components/CardSuggest';
 import { Login } from '@/components/Login';
 import { Pager } from '@/components/Pager';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -667,7 +668,7 @@ export default function Home() {
           <div className="panel">
             <h2>Agregar carta</h2>
             <form className="row" onSubmit={addCard}>
-              <div className="grow"><input placeholder="2 Cyclonic Rift (RVR) 40 *F*" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+              <CardSuggest value={newName} onChange={setNewName} placeholder="2 Cyclonic Rift (RVR) 40 *F*" />
               <div style={{ width: 200 }}>
                 <input
                   list="binders-list"
