@@ -36,13 +36,19 @@ const GUIA = {
 };
 // Franja amarilla: el lugar ideal del nombre dentro de la carta.
 const BANDA_NOMBRE = { x: 0.06, y: 0.045, w: 0.88, h: 0.11 };
-// Franja celeste: el lugar del código de colección, abajo.
-const BANDA_CODIGO = { x: 0.06, y: 0.95, w: 0.88, h: 0.05 };
+// Franja celeste: zona aproximada del código de colección. Es solo una guía:
+// el escáner busca la línea real más arriba o más abajo si la carta no llena
+// el recuadro (ver detectarZonasCodigo).
+const BANDA_CODIGO = { x: 0.06, y: 0.90, w: 0.88, h: 0.08 };
 // Zonas que se leen. La del nombre es amplia para tolerar cartas corridas;
-// la del código baja hasta el borde inferior, donde va la línea de colección.
+// la del código es el respaldo cuando la detección no encuentra la línea.
 const RECORTE_NOMBRE = { x: 0.03, y: 0.025, w: 0.94, h: 0.15 };
-const RECORTE_CODIGO = { x: 0.03, y: 0.88, w: 0.94, h: 0.15 };
+const RECORTE_CODIGO = { x: 0.03, y: 0.84, w: 0.94, h: 0.16 };
 const RECORTE_GUIA = { x: 0, y: 0, w: 1, h: 1 };
+// Parte del recuadro donde se busca la línea de colección (abajo, casi todo
+// el ancho de la carta). Se analiza a 480 px de ancho: es rápido y suficiente.
+const ZONA_CODIGO = { x: 0.02, y: 0.28, w: 0.96, h: 0.72 };
+const DETECCION_ANCHO = 480;
 
 const estiloGuia = {
   position: 'absolute',
@@ -104,7 +110,7 @@ function medidas(origen) {
 }
 
 // Recorta una región de la cámara o de una foto y la agranda para el OCR.
-function recortar(origen, region, anchoObjetivo = 750) {
+function recortar(origen, region, anchoObjetivo = 750, filtro = 'grayscale(1) contrast(1.35)') {
   const { ancho, alto } = medidas(origen);
   const r = {
     x: Math.max(0, region.x),
@@ -126,9 +132,230 @@ function recortar(origen, region, anchoObjetivo = 750) {
   ctx.imageSmoothingQuality = 'high';
   // Un poco de gris y contraste ayuda con reflejos y fondos oscuros. Si el navegador
   // no soporta ctx.filter, simplemente se dibuja la imagen original.
-  try { ctx.filter = 'grayscale(1) contrast(1.35)'; } catch {}
+  try { ctx.filter = filtro; } catch {}
   ctx.drawImage(origen, r.x, r.y, r.w, r.h, 0, 0, canvas.width, canvas.height);
   return canvas;
+}
+
+function grisDeDatos(data, total) {
+  const gris = new Uint8Array(total);
+  const hist = new Uint32Array(256);
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    const v = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) | 0;
+    gris[j] = v;
+    hist[v]++;
+  }
+  return { gris, hist };
+}
+
+/** Umbral de Otsu: el que mejor separa tinta y fondo. */
+function umbralOtsu(hist, total) {
+  let suma = 0;
+  for (let t = 0; t < 256; t++) suma += t * hist[t];
+  let sumaFondo = 0;
+  let pesoFondo = 0;
+  let maxima = 0;
+  let umbral = 128;
+  for (let t = 0; t < 256; t++) {
+    pesoFondo += hist[t];
+    if (!pesoFondo) continue;
+    const pesoFrente = total - pesoFondo;
+    if (!pesoFrente) break;
+    sumaFondo += t * hist[t];
+    const mediaFondo = sumaFondo / pesoFondo;
+    const mediaFrente = (suma - sumaFondo) / pesoFrente;
+    const varianza = pesoFondo * pesoFrente * (mediaFondo - mediaFrente) ** 2;
+    if (varianza > maxima) { maxima = varianza; umbral = t; }
+  }
+  return umbral;
+}
+
+/**
+ * Prepara el recorte del código para Tesseract: lo deja como tinta negra
+ * sobre fondo blanco y con un margen. La línea de colección suele ser texto
+ * claro sobre el borde negro; si la carta es de borde claro, se detecta el
+ * fondo y se invierte al revés. Este paso es el que más ayuda al OCR.
+ */
+function prepararCodigo(origen, region) {
+  const base = recortar(origen, region, 1400, 'grayscale(1)');
+  if (!base) return null;
+  const ctx = base.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return base;
+
+  let imagen;
+  try { imagen = ctx.getImageData(0, 0, base.width, base.height); } catch { return base; }
+  const { data } = imagen;
+  const total = base.width * base.height;
+  const { gris, hist } = grisDeDatos(data, total);
+  if (!total) return base;
+
+  let sumaGris = 0;
+  for (let i = 0; i < total; i++) sumaGris += gris[i];
+  const fondoOscuro = sumaGris / total < 120;
+  const otsu = umbralOtsu(hist, total);
+
+  // Con texto claro, el corte se sesga hacia el color del texto para no
+  // cerrar los contornos de letras gruesas (la "B" del número, por ejemplo).
+  let corte = otsu;
+  if (fondoOscuro) {
+    let sumaClaro = 0;
+    let cuentaClaro = 0;
+    for (let i = 0; i < total; i++) {
+      if (gris[i] > otsu) { sumaClaro += gris[i]; cuentaClaro++; }
+    }
+    const mediaClaro = cuentaClaro ? sumaClaro / cuentaClaro : otsu;
+    corte = otsu + 0.3 * (mediaClaro - otsu);
+  }
+
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    const tinta = fondoOscuro ? gris[j] > corte : gris[j] < corte;
+    const v = tinta ? 0 : 255;
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 255;
+  }
+
+  // Margen blanco: Tesseract lee mal los glifos que tocan el borde.
+  const pad = Math.max(8, Math.round(base.height * 0.18));
+  const salida = document.createElement('canvas');
+  salida.width = base.width + pad * 2;
+  salida.height = base.height + pad * 2;
+  const ctxSalida = salida.getContext('2d');
+  if (!ctxSalida) return base;
+  ctxSalida.fillStyle = '#fff';
+  ctxSalida.fillRect(0, 0, salida.width, salida.height);
+  ctxSalida.putImageData(imagen, pad, pad);
+  return salida;
+}
+
+function solapan(a, b, umbral = 0.6) {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.w, b.x + b.w);
+  const y1 = Math.min(a.y + a.h, b.y + b.h);
+  if (x1 <= x0 || y1 <= y0) return false;
+  const interseccion = (x1 - x0) * (y1 - y0);
+  const menor = Math.min(a.w * a.h, b.w * b.h);
+  return menor > 0 && interseccion / menor >= umbral;
+}
+
+/**
+ * Busca la línea de colección dentro de la parte baja del recuadro. La carta
+ * puede no llenar la guía: en lugar de asumir una posición fija, se buscan
+ * filas de texto claro sobre el borde oscuro y se devuelven hasta dos zonas
+ * (la más prometedora primero). Cada zona incluye los renglones vecinos,
+ * porque en cartas modernas el número va encima del set.
+ */
+function detectarZonasCodigo(video) {
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (!vw || !vh) return [];
+  const zona = regionCamara(vw, vh, ZONA_CODIGO);
+  if (zona.w < 24 || zona.h < 24) return [];
+
+  const escala = Math.min(2, Math.max(1, DETECCION_ANCHO / zona.w));
+  const w = Math.max(1, Math.round(zona.w * escala));
+  const h = Math.max(1, Math.round(zona.h * escala));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return [];
+  try { ctx.drawImage(video, zona.x, zona.y, zona.w, zona.h, 0, 0, w, h); } catch { return []; }
+
+  let datos;
+  try { datos = ctx.getImageData(0, 0, w, h).data; } catch { return []; }
+
+  const filas = [];
+  for (let y = 0; y < h; y++) {
+    let oscuros = 0;
+    let brillantes = 0;
+    let minX = w;
+    let maxX = -1;
+    const base = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = (base + x) * 4;
+      const v = datos[i] * 0.299 + datos[i + 1] * 0.587 + datos[i + 2] * 0.114;
+      if (v <= 70) oscuros++;
+      else if (v >= 160) {
+        brillantes++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+    filas.push({ y, oscuros, brillantes, minX, maxX });
+  }
+
+  // Agrupa filas consecutivas que parecen texto claro sobre fondo oscuro.
+  const bandas = [];
+  let actual = null;
+  for (const f of filas) {
+    const ok =
+      f.oscuros / w >= 0.30 &&
+      f.brillantes / w >= 0.010 &&
+      f.brillantes / w <= 0.42;
+    if (ok) {
+      if (!actual) actual = { y0: f.y, y1: f.y, brillantes: 0, minX: w, maxX: 0 };
+      actual.y1 = f.y;
+      actual.brillantes += f.brillantes;
+      if (f.minX < actual.minX) actual.minX = f.minX;
+      if (f.maxX > actual.maxX) actual.maxX = f.maxX;
+    } else if (actual) {
+      bandas.push(actual);
+      actual = null;
+    }
+  }
+  if (actual) bandas.push(actual);
+
+  const candidatas = [];
+  for (const b of bandas) {
+    const alto = b.y1 - b.y0 + 1;
+    if (alto < 2 || alto > h * 0.12) continue;
+    const anchoTexto = b.maxX - b.minX + 1;
+    if (anchoTexto < w * 0.03 || anchoTexto > w * 0.78) continue;
+    const densidad = b.brillantes / Math.max(1, alto * anchoTexto);
+    if (densidad < 0.015) continue;
+    // Abajo y con texto alineado a la izquierda suma; el ruido del arte
+    // queda por encima y con menos densidad.
+    const score =
+      (b.y1 / h) * 30 +
+      Math.min(1, anchoTexto / (w * 0.30)) * 25 +
+      Math.min(1, b.brillantes / 60) * 15;
+    candidatas.push({ ...b, alto, anchoTexto, score });
+  }
+  candidatas.sort((a, b) => b.score - a.score);
+  if (!candidatas.length) return [];
+
+  const zonas = [];
+  for (const b of candidatas) {
+    if (zonas.length >= 2) break;
+    const alto = b.alto;
+    // Renglón de arriba y de abajo: número + set en dos líneas.
+    const ry0 = Math.max(0, b.y0 - alto * 2.6 - 2);
+    const ry1 = Math.min(h, b.y1 + alto * 2.6 + 2);
+    const rx0 = Math.max(0, b.minX - w * 0.02);
+    // Se abre a la derecha para incluir la línea del set aunque el número
+    // esté solo en el primer renglón.
+    const rx1 = Math.min(w, Math.max(b.maxX + w * 0.05, w * 0.58));
+    const fila = {
+      region: {
+        x: zona.x + (rx0 / w) * zona.w,
+        y: zona.y + (ry0 / h) * zona.h,
+        w: ((rx1 - rx0) / w) * zona.w,
+        h: ((ry1 - ry0) / h) * zona.h,
+      },
+      guia: {
+        x: ZONA_CODIGO.x + (rx0 / w) * ZONA_CODIGO.w,
+        y: ZONA_CODIGO.y + (ry0 / h) * ZONA_CODIGO.h,
+        w: ((rx1 - rx0) / w) * ZONA_CODIGO.w,
+        h: ((ry1 - ry0) / h) * ZONA_CODIGO.h,
+      },
+    };
+    if (zonas.some((z) => solapan(fila.region, z.region, 0.55))) continue;
+    zonas.push(fila);
+  }
+  return zonas;
 }
 
 // Firma chica de la banda del nombre: sirve para saber si la imagen cambió sin hacer OCR.
@@ -185,6 +412,46 @@ function claveDe(carta) {
   return `${carta.name}|${carta.set}|${carta.number}`.toLowerCase();
 }
 
+/** Parecido entre dos nombres (0 a 1), sin acentos ni puntuación. */
+function similitudNombre(a, b) {
+  const limpiar = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+  const x = limpiar(a);
+  const y = limpiar(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const m = x.length;
+  const n = y.length;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const fila = [i];
+    for (let j = 1; j <= n; j++) {
+      const costo = x[i - 1] === y[j - 1] ? 0 : 1;
+      fila[j] = Math.min(prev[j] + 1, fila[j - 1] + 1, prev[j - 1] + costo);
+    }
+    prev = fila;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+
+/**
+ * Número que vale la pena cruzar con el nombre. Un "7/7" de fuerza/resistencia
+ * o un número suelto de una línea de reglas no debe convertirse en impresión.
+ */
+function numeroParaNombre(parsed) {
+  if (!parsed) return '';
+  const base = String(parsed.number || '');
+  const digitos = base.replace(/\D/g, '').length;
+  if (parsed.total && Number(parsed.total) >= 30) return base;
+  if (parsed.set) return base;
+  if (digitos >= 3) return base;
+  const alternativo = (parsed.numbers || []).find((n) => String(n).replace(/\D/g, '').length >= 3);
+  return alternativo || '';
+}
+
 export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onLineas }) {
   const [camaraLista, setCamaraLista] = useState(false);
   const [camaraIniciando, setCamaraIniciando] = useState(true);
@@ -200,6 +467,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
   const [encontrada, setEncontrada] = useState(null); // modo single
   const [escaneadas, setEscaneadas] = useState([]); // modo multi: { nombre, linea }
   const [ultimo, setUltimo] = useState('');
+  const [zonaCodigo, setZonaCodigo] = useState(null); // recuadro verde sobre la línea detectada
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -220,6 +488,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
   const ultimoOcrRef = useRef(0);
   const ultimaClaveRef = useRef('');
   const fallosRef = useRef(0);
+  const zonaCodigoRef = useRef(null);
 
   // Cada vez que cambia la lista del modo múltiple, se envía al cuadro de Importar.
   useEffect(() => {
@@ -410,6 +679,73 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     pausaHastaRef.current = Date.now() + PAUSA_TRAS_AGREGAR;
   }
 
+  // Lee el código inferior probando primero la línea detectada y, si no
+  // alcanza, el recorte fijo de respaldo. Para en la primera carta que
+  // resuelve, así una lectura buena no paga las demás.
+  async function leerCodigoAuto(video, worker, regionGuia, firmaAntes) {
+    const zonas = detectarZonasCodigo(video);
+    const guia = zonas[0]?.guia || null;
+    const previa = zonaCodigoRef.current;
+    const cambioZona = guia
+      ? !previa || guia.x !== previa.x || guia.y !== previa.y || guia.w !== previa.w || guia.h !== previa.h
+      : !!previa;
+    if (cambioZona) {
+      zonaCodigoRef.current = guia;
+      setZonaCodigo(guia);
+    }
+
+    const candidatas = zonas.map((z) => z.region);
+    candidatas.push(regionCamara(video.videoWidth, video.videoHeight, RECORTE_CODIGO));
+
+    let parsed = null;
+    let textoCodigo = '';
+    let intentos = 0;
+    const vistos = new Set();
+    for (const region of candidatas) {
+      if (!vivoRef.current) return { cancelado: true };
+      if (pausaManualRef.current) return { cancelado: true };
+      intentos++;
+      setEstadoAuto(intentos === 1 ? 'Leyendo código…' : 'Reintentando código…');
+      let texto = '';
+      try {
+        const canvas = prepararCodigo(video, region);
+        if (canvas) {
+          const { data } = await worker.recognize(canvas);
+          texto = data?.text || '';
+        }
+      } catch {
+        texto = '';
+      }
+
+      if (!vivoRef.current) return { cancelado: true };
+      if (pausaManualRef.current) return { cancelado: true };
+      if (seMovio(video, regionGuia, firmaAntes)) {
+        setAutoLeyendo(false);
+        setProgreso('');
+        return { movido: true };
+      }
+
+      if (!/\d/.test(texto)) continue;
+      if (!textoCodigo) textoCodigo = texto;
+      // Dos recortes pueden dar el mismo texto: se consulta una sola vez.
+      const claveTexto = texto.replace(/\s+/g, ' ').trim();
+      if (vistos.has(claveTexto)) continue;
+      vistos.add(claveTexto);
+      setProgreso('');
+      setEstadoAuto('Buscando por código…');
+      const res = await consultarCarta({ code: texto.slice(0, 400) });
+      if (!vivoRef.current || pausaManualRef.current) return { cancelado: true };
+      if (res.carta) {
+        setAutoLeyendo(false);
+        setProgreso('');
+        return { carta: res.carta, source: 'code', confianza: res.carta.confianza || 'media' };
+      }
+      parsed = res.parsed || parsed;
+    }
+
+    return { parsed, codigo: textoCodigo };
+  }
+
   // Lee un cuadro y devuelve { carta, source }, { fallo }, { movido } o { fatal }.
   // Primero prueba el código inferior; si no alcanza, lee el nombre.
   // No agrega nada: el bucle decide después de comprobar que la carta no se movió.
@@ -435,41 +771,24 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
       return {};
     }
 
-    let parsed = null;
-
-    // 1) Código de colección de la parte inferior: no depende del idioma ni del nombre.
-    let textoCodigo = '';
-    try {
-      const regionCodigo = regionCamara(video.videoWidth, video.videoHeight, RECORTE_CODIGO);
-      const canvas = recortar(video, regionCodigo, 1600);
-      if (canvas) {
-        const { data } = await worker.recognize(canvas);
-        textoCodigo = data?.text || '';
-      }
-    } catch {
-      textoCodigo = '';
-    }
-
-    if (!vivoRef.current) return {};
-    if (pausaManualRef.current) return {};
-    if (seMovio(video, regionGuia, firmaAntes)) {
+    // 1) Código de colección de la parte inferior: no depende del idioma ni
+    //    del nombre. Se busca la línea real dentro del recuadro, así la carta
+    //    puede estar más arriba o más abajo que la franja celeste.
+    const porCodigo = await leerCodigoAuto(video, worker, regionGuia, firmaAntes);
+    if (porCodigo.cancelado) {
       setAutoLeyendo(false);
       setProgreso('');
-      return { movido: true };
+      return {};
     }
+    if (porCodigo.movido) return { movido: true };
+    // Con set exacto y número exacto no hace falta leer el nombre: es la vía
+    // rápida de las cartas modernas. Si la confianza es media, se contrasta
+    // con el nombre antes de agregar nada.
+    if (porCodigo.carta && porCodigo.confianza === 'alta') return porCodigo;
 
-    if (/\d/.test(textoCodigo)) {
-      setProgreso('');
-      setEstadoAuto('Buscando por código…');
-      const res = await consultarCarta({ code: textoCodigo.slice(0, 400) });
-      if (!vivoRef.current || pausaManualRef.current) return {};
-      if (res.carta) {
-        setAutoLeyendo(false);
-        setProgreso('');
-        return { carta: res.carta, source: 'code' };
-      }
-      parsed = res.parsed || null;
-    }
+    const cartaCodigo = porCodigo.carta || null;
+    const parsed = porCodigo.parsed || null;
+    const textoCodigo = porCodigo.codigo || '';
 
     // 2) Nombre + número: la vía principal para cartas viejas que no imprimen
     //    el set. El servidor cruza el nombre corregido con el número leído.
@@ -494,16 +813,36 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     if (seMovio(video, regionGuia, firmaAntes)) return { movido: true };
 
     const nombre = limpiarNombre(textoNombre);
+    const letrasNombre = nombre ? (nombre.match(/[A-Za-z]/g) || []).length : 0;
+    const nombreUtil = letrasNombre >= 6;
+
+    // Código dudoso: si el nombre no se pudo leer o coincide con la carta del
+    // código, se acepta; si el nombre es claro pero no coincide, se busca por
+    // nombre y número y, si tampoco aparece, se descarta la lectura.
+    if (cartaCodigo && (!nombreUtil || similitudNombre(nombre, cartaCodigo.name) >= 0.55)) {
+      return { carta: cartaCodigo, source: 'code', confianza: porCodigo.confianza };
+    }
+
     if (nombre && nombre.length >= 3) {
       setEstadoAuto('Buscando por nombre…');
-      const res = await consultarCarta({ name: nombre, number: parsed?.number });
+      const numero = numeroParaNombre(parsed);
+      const res = await consultarCarta({ name: nombre, number: numero });
       if (!vivoRef.current || pausaManualRef.current) return {};
       if (res.carta) return { carta: res.carta, source: res.carta.source || 'name' };
     }
 
+    if (cartaCodigo) {
+      return {
+        fallo: 'Código dudoso; acerca la carta o corrige el nombre.',
+        parsed,
+        codigo: textoCodigo,
+      };
+    }
+
     // 3) Símbolo de expansión: último recurso si había número pero el nombre
     //    no alcanzó (por ejemplo, nombre ilegible en una carta vieja).
-    if (parsed?.number) {
+    const numeroSimbolo = numeroParaNombre(parsed);
+    if (numeroSimbolo) {
       setProgreso('');
       setEstadoAuto('Reconociendo símbolo…');
       let catalogo = [];
@@ -512,7 +851,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
       if (catalogo.length) {
         const setSimbolo = reconocerSimbolo(video, regionGuia, catalogo);
         if (setSimbolo) {
-          const res = await consultarCarta({ set: setSimbolo, number: parsed.number });
+          const res = await consultarCarta({ set: setSimbolo, number: numeroSimbolo });
           if (!vivoRef.current || pausaManualRef.current) return {};
           if (res.carta) {
             setAutoLeyendo(false);
@@ -559,6 +898,17 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
 
     const cambio = !firmaRef.current || diferenciaFirma(firmaRef.current, firma) >= DIFERENCIA_FIRMA;
     if (!forzar && !cambio) {
+      programarBucle(ESPERA_SIN_CAMBIOS);
+      return;
+    }
+
+    // Ya se agregó esta carta y sigue quieta: no se repite el OCR cada 3 s.
+    const mismaCarta =
+      ultimaClaveRef.current &&
+      firmaRef.current &&
+      diferenciaFirma(firmaRef.current, firma) < DIFERENCIA_FIRMA;
+    if (forzar && mismaCarta) {
+      setEstadoAuto('Misma carta; cambia la carta para continuar.');
       programarBucle(ESPERA_SIN_CAMBIOS);
       return;
     }
@@ -616,7 +966,11 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
         programarBucle(ESPERA_ENTRE_LECTURAS);
       });
   }
-  bucleRef.current = bucle;
+  // El bucle se guarda en un ref después del render; los temporizadores
+  // siempre llaman a la versión más reciente.
+  useEffect(() => {
+    bucleRef.current = bucle;
+  });
 
   // ---------- Acciones manuales ----------
 
@@ -733,6 +1087,12 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     const siguiente = escaneadas.slice(0, -1);
     setEscaneadas(siguiente);
     setUltimo(siguiente.length ? siguiente[siguiente.length - 1].nombre : '');
+    // Si la carta sigue enfrente, se puede volver a agregar enseguida.
+    ultimaClaveRef.current = '';
+    fallosRef.current = 0;
+    firmaRef.current = null;
+    pausaHastaRef.current = 0;
+    programarBucle(250);
   }
 
   function reintentarAuto() {
@@ -820,6 +1180,18 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
               <span className="scan-guia-texto">Coloca el nombre en la franja amarilla</span>
               <span className="scan-guia-codigo">Código de colección</span>
               <div className="scan-banda scan-banda-codigo" style={estiloBandaCodigo} />
+              {zonaCodigo && (
+                <div
+                  className="scan-banda scan-banda-detectada"
+                  style={{
+                    position: 'absolute',
+                    left: `${zonaCodigo.x * 100}%`,
+                    top: `${zonaCodigo.y * 100}%`,
+                    width: `${zonaCodigo.w * 100}%`,
+                    height: `${zonaCodigo.h * 100}%`,
+                  }}
+                />
+              )}
             </div>
           </div>
 
