@@ -265,7 +265,7 @@ button.scan-cerrar:hover:not(:disabled) { background: rgba(255, 255, 255, .28); 
   background: rgba(255, 213, 74, .16);
 }
 .scan-guia-texto {
-  position: absolute; left: 0; right: 0; top: 26%; text-align: center;
+  position: absolute; left: 0; right: 0; top: 19%; text-align: center;
   color: #fff; font-size: .76rem; text-shadow: 0 1px 3px #000;
 }
 .scan-velo {

@@ -28,12 +28,16 @@ import { limpiarNombre, formatearLinea } from '@/lib/scanText';
 // las mismas constantes se usan para dibujar la guía y para recortar la lectura.
 const VISOR_ASPECTO = 4 / 3;
 const GUIA = {
-  alto: 0.82,
-  ancho: (0.82 / VISOR_ASPECTO) * (5 / 7), // proporción de carta 5:7
-  izq: (1 - 0.82 / VISOR_ASPECTO * (5 / 7)) / 2,
-  arr: (1 - 0.82) / 2,
+  alto: 0.90,
+  ancho: (0.90 / VISOR_ASPECTO) * (5 / 7), // proporción de carta 5:7
+  izq: (1 - 0.90 / VISOR_ASPECTO * (5 / 7)) / 2,
+  arr: (1 - 0.90) / 2,
 };
-const BANDA = { x: 0.09, y: 0.07, w: 0.82, h: 0.15 }; // zona del nombre dentro de la guía
+// Franja amarilla: el lugar ideal del nombre dentro de la carta.
+const BANDA = { x: 0.06, y: 0.045, w: 0.88, h: 0.11 };
+// Zona que se lee: la parte superior de la carta, más amplia que la franja,
+// para tolerar cartas corridas o nombres en una posición algo distinta.
+const RECORTE = { x: 0.03, y: 0.01, w: 0.94, h: 0.25 };
 
 const estiloGuia = {
   position: 'absolute',
@@ -52,12 +56,12 @@ const estiloBanda = {
 
 const ESPERA_ENTRE_LECTURAS = 300; // pausa después de cada OCR
 const ESPERA_SIN_CAMBIOS = 250; // pausa cuando la imagen no cambió (sin OCR)
-const ESPERA_MOVIMIENTO = 140; // pausa mientras la imagen se está moviendo
+const ESPERA_MOVIMIENTO = 160; // pausa mientras la imagen se está moviendo
 const FORZAR_OCR_MS = 3000; // aunque no cambie la imagen, reintenta cada 3 s
 const PAUSA_TRAS_AGREGAR = 700; // deja cambiar de carta antes de volver a leer
-const DIFERENCIA_FIRMA = 9; // cuánto tiene que cambiar la imagen para volver a leer
-const MOVIMIENTO_FIRMA = 7; // cambio entre dos miradas seguidas = se está moviendo
-const MOVIMIENTO_OCR = 15; // cambio durante el OCR para descartar la lectura (tolera luz)
+const DIFERENCIA_FIRMA = 12; // cuánto tiene que cambiar la imagen para volver a leer
+const MOVIMIENTO_FIRMA = 10; // cambio entre dos miradas seguidas = se está moviendo
+const MOVIMIENTO_OCR = 30; // cambio muy grande durante el OCR para descartar la lectura
 const FALLOS_PARA_LIBERAR = 3; // lecturas seguidas sin carta para permitir la misma de nuevo
 const FIRMA_ANCHO = 24;
 const FIRMA_ALTO = 8;
@@ -69,10 +73,10 @@ function regionCamara(vw, vh) {
   const visH = Math.min(vh, vw / VISOR_ASPECTO);
   const offX = (vw - visW) / 2;
   const offY = (vh - visH) / 2;
-  const bx = GUIA.izq + GUIA.ancho * BANDA.x;
-  const by = GUIA.arr + GUIA.alto * BANDA.y;
-  const bw = GUIA.ancho * BANDA.w;
-  const bh = GUIA.alto * BANDA.h;
+  const bx = GUIA.izq + GUIA.ancho * RECORTE.x;
+  const by = GUIA.arr + GUIA.alto * RECORTE.y;
+  const bw = GUIA.ancho * RECORTE.w;
+  const bh = GUIA.alto * RECORTE.h;
   return { x: offX + bx * visW, y: offY + by * visH, w: bw * visW, h: bh * visH };
 }
 
@@ -94,7 +98,7 @@ function recortar(origen, region) {
   if (r.w < 8 || r.h < 8) return null;
 
   // Suficiente resolución para el nombre sin inflar el trabajo del OCR.
-  const escala = Math.min(1.5, Math.max(1, 800 / r.w));
+  const escala = Math.min(1.5, Math.max(1, 750 / r.w));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(r.w * escala));
   canvas.height = Math.max(1, Math.round(r.h * escala));
@@ -317,9 +321,9 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
           },
         })
       )
-      // Una sola línea de texto: más rápido y más preciso que el modo automático.
+      // Un bloque de texto: el nombre puede ocupar una o dos líneas sin problema.
       .then(async (worker) => {
-        try { await worker.setParameters({ tessedit_pageseg_mode: '7' }); } catch {}
+        try { await worker.setParameters({ tessedit_pageseg_mode: '6' }); } catch {}
         return worker;
       })
       .then((worker) => {
@@ -478,7 +482,6 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
 
         if (res?.movido) {
           actualizarFirma = false; // se movió: no marques este cuadro como leído
-          setEstadoAuto('La carta se movió; sigue intentando…');
           return;
         }
 

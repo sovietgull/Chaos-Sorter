@@ -61,7 +61,7 @@ Hay dos accesos al escáner:
 Cómo funciona:
 
 - Usa la **cámara trasera** del celular (`facingMode: environment`) y la **webcam** en la computadora. El navegador pide el permiso recién al abrir el escáner, nunca al cargar la página.
-- Se apunta el **nombre** de la carta a la franja amarilla. Solo se recorta esa banda y se lee con **OCR** (Tesseract.js); el texto se corrige con el endpoint difuso de Scryfall (`/cards/named?fuzzy=`), que devuelve el set y el número exactos.
+- Se coloca la carta dentro del recuadro y el **nombre** en la franja amarilla. El **OCR** (Tesseract.js) lee la **parte superior** de la carta, un poco más amplia que la franja, para tolerar cartas corridas o nombres en una posición algo distinta; el texto se corrige con el endpoint difuso de Scryfall (`/cards/named?fuzzy=`), que devuelve el set y el número exactos.
 - El escaneo es **continuo**: la cámara mira la banda cada pocos cientos de milisegundos, espera a que la imagen se quede quieta y solo hace OCR cuando la imagen cambió (o cada 3 segundos). Hace **una sola lectura por carta**; si la carta se mueve durante la lectura, descarta el resultado y lo intenta de nuevo, en lugar de exigir una segunda confirmación.
 - **No se duplica la misma carta**: una vez agregada, se ignora mientras siga enfrente. Cuando la sacas, se libera y puedes escanear otra (incluso la misma carta de nuevo).
 - Si la lectura falla, el escáner sigue intentando solo. Los botones **Subir foto** y **Escribir nombre** quedan como alternativas manuales, pero no son parte del flujo normal.
