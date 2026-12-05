@@ -311,6 +311,21 @@ th.chk, td.chk { width: 34px; padding-right: 0; }
 /* Contenido de cada pestaña: la que no está activa no se ve (pero los textos siguen en la página) */
 .pestana.oculta { display: none; }
 
+/* Pestaña Exportar: dos listas de casillas (administradores y binders) y pie con el resumen */
+.export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.export-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-weight: bold; font-size: .88rem; }
+.export-lista {
+  border: 1px solid var(--line); background: #fff; border-radius: 3px;
+  max-height: 260px; overflow-y: auto; padding: 4px;
+}
+.export-item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 3px; cursor: pointer; font-size: .88rem; }
+.export-item:hover { background: #f4f1e4; }
+.export-item > span:last-child { margin-left: auto; }
+.export-cuenta { color: var(--muted); font-size: .78rem; margin-left: auto; }
+.export-vacio { color: var(--muted); font-size: .82rem; padding: 8px 6px; }
+.export-pie { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.export-resumen { font-size: .88rem; }
+
 /* Ventanita del diálogo de pedir carta: mismo disfraz de ventana que los paneles */
 .modal-bg {
   position: fixed; inset: 0; z-index: 200;

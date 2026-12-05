@@ -14,6 +14,7 @@ import { AdminsPanel } from '@/components/AdminsPanel';
 import { CardGrid } from '@/components/CardGrid';
 import { CardPreview } from '@/components/CardPreview';
 import { CardSuggest } from '@/components/CardSuggest';
+import { ExportPanel } from '@/components/ExportPanel';
 import { Login } from '@/components/Login';
 import { Pager } from '@/components/Pager';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -664,10 +665,13 @@ export default function Home() {
         <button className="ghost" onClick={logout}>Salir</button>
       </header>
 
-      {/* Pestañas de arriba: Inventario (todo lo de siempre) y Solicitadas (pedidos de cartas) */}
+      {/* Pestañas de arriba: Inventario, Solicitadas y, para administradores, Exportar */}
       <div className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'inventario'} className={tab === 'inventario' ? 'tab activa' : 'tab'} onClick={() => setTab('inventario')}>Inventario</button>
         <button type="button" role="tab" aria-selected={tab === 'pedidas'} className={tab === 'pedidas' ? 'tab activa' : 'tab'} onClick={() => setTab('pedidas')}>Solicitadas</button>
+        {isAdmin && (
+          <button type="button" role="tab" aria-selected={tab === 'exportar'} className={tab === 'exportar' ? 'tab activa' : 'tab'} onClick={() => setTab('exportar')}>Exportar</button>
+        )}
       </div>
 
       {/* Pestaña Inventario (se conserva todo: el agregado, la importación, la administración y la tabla) */}
@@ -1077,6 +1081,13 @@ export default function Home() {
           </div>
         )}
       </div>
+
+      {/* Pestaña Exportar: solo administradores. Elige administradores y binders y descarga un CSV. */}
+      {isAdmin && (
+        <div className={tab === 'exportar' ? 'pestana' : 'pestana oculta'}>
+          <ExportPanel cards={cards} users={users} boxes={boxes} />
+        </div>
+      )}
 
       {!isAdmin && !touch && (
         <div

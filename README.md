@@ -53,7 +53,9 @@ En "Agregar carta" (solo administradores), al escribir **3 o más letras** de un
 
 ## Pestañas y pedidos de cartas
 
-Debajo del encabezado hay dos pestañas: **Inventario** (todo lo de siempre) y **Solicitadas** (pedidos de cartas).
+Debajo del encabezado hay dos pestañas para todos y una tercera solo para administradores: **Inventario** (todo lo de siempre), **Solicitadas** (pedidos de cartas) y **Exportar**.
+
+- **Pestaña Exportar (solo administradores):** permite elegir **uno o varios administradores** y **uno o varios binders** con casillas; los botones **Todos / Ninguno** marcan o desmarcan en bloque. El resumen muestra cuántas **cartas** y **copias** entran, y **Exportar CSV** descarga un archivo con todas las copias de esa selección (no solo una página). Las columnas usan los mismos nombres que acepta la importación (`Binder Name`, `Name`, `Set code`, `Quantity`, `Price`, `Currency`…), así que el archivo se puede volver a importar; los valores con comas, comillas o saltos de línea se escapan y el archivo lleva BOM para que Excel lo abra como UTF-8. La selección se hace sobre las cartas ya cargadas en el navegador, sin llamadas extra al servidor.
 
 - **Pedir una carta:** botón **Pedir** en cada fila del Inventario. El administrador lo usa para pedirle una carta a **otro** administrador (su nombre sale de la sesión, sin formulario); el invitado elige a qué administrador se la pide en un selector y escribe **su nombre**, que se recuerda en ese navegador.
 - El pedido llega a la pestaña Solicitadas del destinatario. Si se repite el mismo pedido (mismo remitente y misma carta) se suman las copias (máximo 999 por pedido).
