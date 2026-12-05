@@ -218,6 +218,9 @@ td.act { text-align: right; white-space: nowrap; } td.act button { margin-left: 
 .small { font-size: .8rem; color: var(--muted); }
 table.cards { min-width: 900px; }
 td.nw { white-space: nowrap; }
+/* Fila de total (filtrado) al final de la tabla del inventario */
+tfoot tr.total-row td { font-weight: bold; border-top: 2px solid #b5b2a3; background: #f1efe4; }
+tfoot tr.total-row td:first-child { text-align: right; padding-right: 10px; }
 /* Fila bajo el cursor: resalte suave azul claro (después gana la selección) */
 tbody tr:not(.detail):hover td { background: #e6effc; }
 .tr-sel td, tr.sel td { background: #316ac5; color: #fff; }

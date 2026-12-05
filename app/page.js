@@ -140,7 +140,6 @@ export default function Home() {
   const [addMsg, setAddMsg] = useState(null);
 
   const [importText, setImportText] = useState('');
-  const [importFormat, setImportFormat] = useState('auto');
   const [importBinder, setImportBinder] = useState('');
   const [filename, setFilename] = useState('');
   const [importMsg, setImportMsg] = useState(null);
@@ -358,6 +357,23 @@ export default function Home() {
 
   const scoped = useMemo(() => (effView === 'all' ? cards : cards.filter((c) => c.owner === effView)), [cards, effView]);
   const totalCopies = useMemo(() => scoped.reduce((a, c) => a + c.qty, 0), [scoped]);
+  // Valor total de las cartas que pasan los filtros actuales (binder, admin, búsqueda, tipo),
+  // sumando todas las copias, no solo las de la página visible.
+  const totalValor = useMemo(() => {
+    const byCurrency = new Map();
+    for (const c of filtered) {
+      const p = parseFloat(c.price || 0);
+      if (!Number.isNaN(p) && c.price) {
+        const cur = c.currency || '';
+        byCurrency.set(cur, (byCurrency.get(cur) || 0) + p * c.qty);
+      }
+    }
+    let maxCur = '', maxTot = 0;
+    for (const [cur, tot] of byCurrency) {
+      if (tot > maxTot) { maxTot = tot; maxCur = cur; }
+    }
+    return { total: maxTot, currency: maxCur };
+  }, [filtered]);
   // Tipos que existen en el inventario que se ve (para el filtro de la columna Tipo)
   const typeOptions = useMemo(() => {
     const set = new Set();
@@ -569,7 +585,7 @@ export default function Home() {
     setBusy(true); setImportMsg(null); setRepeatedList([]);
     const r = await api('/api/import', 'POST', {
       content: importText,
-      format: importFormat,
+      format: 'auto',
       filename,
       binder: importBinder.trim(),
       resolutions,
@@ -709,14 +725,6 @@ export default function Home() {
             </p>
             <div className="row" style={{ marginBottom: 10 }}>
               <div className="grow"><input type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" onChange={onFile} /></div>
-              <div style={{ width: 160 }}>
-                <select value={importFormat} onChange={(e) => { setImportFormat(e.target.value); resetImportState(); }}>
-                  <option value="auto">Formato: auto</option>
-                  <option value="json">JSON</option>
-                  <option value="csv">CSV</option>
-                  <option value="txt">Texto plano</option>
-                </select>
-              </div>
               <div style={{ width: 200 }}>
                 <input
                   list="binders-list"
@@ -727,7 +735,7 @@ export default function Home() {
               </div>
             </div>
             {!importBinderOk && <div className="hint warn" style={{ marginBottom: 8 }}>⚠ El binder debe tener el formato AA-001.</div>}
-            <textarea rows={6} placeholder={EXAMPLES[importFormat] || EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); resetImportState(); }} />
+            <textarea rows={6} placeholder={EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); resetImportState(); }} />
             <div style={{ marginTop: 10 }}>
               <button disabled={busy || !importText.trim() || !importBinderOk || !!conflicts} onClick={() => doImport()}>Importar</button>
             </div>
@@ -945,6 +953,13 @@ export default function Home() {
                   </Fragment>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="total-row">
+                  <td colSpan={8 + (isAdmin ? 1 : 0) + (effView === 'all' ? 1 : 0) - 2}>Total (filtrado):</td>
+                  <td className="nw">{totalValor.total > 0 ? `${totalValor.total}${totalValor.currency ? ' ' + totalValor.currency : ''}` : '—'}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
             </table>
           </div>
           )}
