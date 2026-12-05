@@ -10,9 +10,11 @@ import { parseImport } from '@/lib/parse';
 import { BINDER_RE, norm, compareCards } from '@/lib/shared';
 import { parseSearch } from '@/lib/search';
 import { api } from '@/lib/api';
+import { unirLineas } from '@/lib/scanText';
 import { AdminsPanel } from '@/components/AdminsPanel';
 import { CardGrid } from '@/components/CardGrid';
 import { CardPreview } from '@/components/CardPreview';
+import { CardScanner } from '@/components/CardScanner';
 import { CardSuggest } from '@/components/CardSuggest';
 import { ExportPanel } from '@/components/ExportPanel';
 import { Login } from '@/components/Login';
@@ -139,6 +141,9 @@ export default function Home() {
   const [newName, setNewName] = useState('');
   const [newBinder, setNewBinder] = useState('');
   const [addMsg, setAddMsg] = useState(null);
+
+  // Escáner de cartas: null (cerrado), 'multi' (Importar) o 'single' (Agregar carta)
+  const [scanner, setScanner] = useState(null);
 
   const [importText, setImportText] = useState('');
   const [importBinder, setImportBinder] = useState('');
@@ -580,6 +585,25 @@ export default function Home() {
     resetImportState();
   }
 
+  // Al cerrar el escáner: en modo múltiple suma las líneas al texto de Importar;
+  // en modo simple completa la caja de "Agregar carta". Nunca importa ni guarda solo.
+  function scanListo(resultado) {
+    setScanner(null);
+    if (Array.isArray(resultado)) {
+      if (!resultado.length) return;
+      setImportText((prev) => unirLineas(resultado, prev));
+      setFilename('');
+      resetImportState();
+      setImportMsg({
+        type: 'ok',
+        text: `Se agregaron ${resultado.length} ${resultado.length === 1 ? 'carta escaneada' : 'cartas escaneadas'} al texto. Elegí el binder y pulsá Importar.`,
+      });
+    } else if (typeof resultado === 'string' && resultado) {
+      setNewName(resultado);
+      setAddMsg(null);
+    }
+  }
+
   // Importa el archivo o texto pegado. Si el servidor detecta binders ya existentes responde needsDecision y
   // se muestra el panel Unir / Sobreescribir; al decidir se vuelve a llamar con `resolutions` ({ 'AA-001': 'merge' | 'overwrite' }).
   async function doImport(resolutions) {
@@ -688,7 +712,12 @@ export default function Home() {
           <div className="panel">
             <h2>Agregar carta</h2>
             <form className="row" onSubmit={addCard}>
-              <CardSuggest value={newName} onChange={setNewName} placeholder="2 Cyclonic Rift (RVR) 40 *F*" />
+              <CardSuggest
+                value={newName}
+                onChange={setNewName}
+                placeholder="2 Cyclonic Rift (RVR) 40 *F*"
+                onScan={() => setScanner('single')}
+              />
               <div style={{ width: 200 }}>
                 <input
                   list="binders-list"
@@ -740,7 +769,10 @@ export default function Home() {
             </div>
             {!importBinderOk && <div className="hint warn" style={{ marginBottom: 8 }}>⚠ El binder debe tener el formato AA-001.</div>}
             <textarea rows={6} placeholder={EXAMPLES.auto} value={importText} onChange={(e) => { setImportText(e.target.value); setFilename(''); resetImportState(); }} />
-            <div style={{ marginTop: 10 }}>
+            <div className="row" style={{ marginTop: 10 }}>
+              <button type="button" className="ghost" onClick={() => setScanner('multi')}>
+                Escanear cartas
+              </button>
               <button disabled={busy || !importText.trim() || !importBinderOk || !!conflicts} onClick={() => doImport()}>Importar</button>
             </div>
 
@@ -1177,6 +1209,15 @@ export default function Home() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Escáner de cartas (solo administradores): múltiple desde Importar, simple desde Agregar */}
+      {isAdmin && scanner && (
+        <CardScanner
+          modo={scanner}
+          onCerrar={() => setScanner(null)}
+          onListo={scanListo}
+        />
       )}
 
       {toast && (

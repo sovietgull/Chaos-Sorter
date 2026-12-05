@@ -202,6 +202,98 @@ button.sug-item:hover:not(:disabled), button.sug-item.act {
 .sug-linea2 { color: var(--muted); font-size: .75rem; text-transform: capitalize; }
 .sug-code { font-family: Consolas, "Courier New", monospace; font-weight: bold; color: var(--accent2); }
 
+/* ---- Escáner de cartas ---- */
+.add-sug.con-scan input { padding-right: 34px; }
+button.scan-qr {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 26px; padding: 0; border: 1px solid transparent;
+  background: transparent; color: #316ac5; border-radius: 3px; box-shadow: none; cursor: pointer;
+}
+button.scan-qr:hover:not(:disabled) { background: #e6effc; border-color: #b5c6de; }
+
+.scan-overlay {
+  position: fixed; inset: 0; z-index: 120; padding: 14px;
+  display: flex; align-items: center; justify-content: center; overflow: auto;
+  background: rgba(0, 0, 0, .72);
+}
+.scan-modal {
+  width: min(560px, 100%); max-height: calc(100vh - 28px); overflow: auto;
+  background: var(--panel); border: 1px solid #6d6d5f; border-radius: 3px;
+  box-shadow: 4px 5px 18px rgba(0, 0, 0, .5);
+}
+.scan-cabecera {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+  background: linear-gradient(#4a6fa5, #35527a); color: #fff;
+}
+.scan-cabecera h3 { flex: 1; margin: 0; font-size: 1rem; }
+button.scan-cerrar {
+  width: 26px; height: 24px; padding: 0; color: #fff; font-weight: bold;
+  background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .45);
+  box-shadow: none;
+}
+button.scan-cerrar:hover:not(:disabled) { background: rgba(255, 255, 255, .28); }
+
+.scan-contador {
+  display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 7px 10px;
+  background: #fffbd9; border-bottom: 1px solid #e0d9a5; font-size: .86rem;
+}
+.scan-contador b { color: #000; }
+
+/* Visor fijo 4:3: la guía y la banda se calculan con las mismas proporciones en CardScanner.js */
+.scan-video { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; overflow: hidden; }
+.scan-video video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.scan-guia { position: absolute; inset: 0; pointer-events: none; }
+.scan-marco {
+  border: 2px solid rgba(255, 255, 255, .9); border-radius: 6px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, .38);
+}
+.scan-banda {
+  border: 2px dashed #ffd54a; border-radius: 4px;
+  background: rgba(255, 213, 74, .16);
+}
+.scan-guia-texto {
+  position: absolute; left: 0; right: 0; top: 26%; text-align: center;
+  color: #fff; font-size: .76rem; text-shadow: 0 1px 3px #000;
+}
+.scan-velo {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 16px; text-align: center; color: #fff; background: rgba(0, 0, 0, .58);
+}
+.scan-ocupado { font-size: .95rem; }
+.scan-sin-camara { max-width: 340px; }
+.scan-sin-camara p { margin: 0 0 10px; font-size: .86rem; line-height: 1.35; }
+
+.scan-mensaje { margin: 8px 10px 0; }
+.scan-manual { padding: 9px 10px 0; }
+.scan-manual .row { margin-top: 4px; }
+.scan-manual input { flex: 1 1 180px; min-width: 0; }
+
+.scan-resultado {
+  display: flex; align-items: center; gap: 10px; margin: 9px 10px 0; padding: 8px;
+  background: #f2fff2; border: 1px solid #6faa6f; border-radius: 3px;
+}
+.scan-resultado img, .scan-resultado-vacio {
+  width: 46px; height: 64px; flex: 0 0 auto; object-fit: cover;
+  border-radius: 3px; background: #ddd; box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+}
+.scan-resultado-info { flex: 1 1 160px; min-width: 0; display: grid; gap: 2px; font-size: .86rem; }
+.scan-resultado-info b { overflow: hidden; text-overflow: ellipsis; }
+.scan-resultado-info span { color: var(--muted); font-size: .78rem; }
+
+.scan-acciones {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 10px; border-top: 1px solid #d9d5c2; margin-top: 9px;
+}
+.scan-archivo {
+  display: inline-flex; align-items: center; padding: 3px 10px;
+  font-size: .8rem; color: #1a1a1a; cursor: pointer;
+  background: linear-gradient(#fff, #ece9d8); border: 2px outset #ece9d8; border-radius: 3px;
+}
+.scan-archivo:hover { border-color: #d98d0b; background: linear-gradient(#fffef8, #f5e9ba); }
+.scan-archivo.deshabilitado { pointer-events: none; color: #a7a49a; opacity: .6; }
+.scan-pie { padding: 0 10px 10px; color: var(--muted); line-height: 1.3; }
+
 /* ---- Inventario ---- */
 .stats { display: flex; gap: 18px; flex-wrap: wrap; color: #55524a; font-size: .9rem; margin-bottom: 12px; } .stats b { color: #000; }
 table { width: 100%; border-collapse: collapse; }

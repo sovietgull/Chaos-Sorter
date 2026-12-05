@@ -51,6 +51,23 @@ En "Agregar carta" (solo administradores), al escribir **3 o más letras** de un
 - Si la línea ya tiene un set entre paréntesis no se consulta nada. Un clic fuera o **Esc** cierra la lista; **Enter** sin una impresión resaltada agrega la carta como antes.
 - La consulta la hace el servidor (`/api/lookup`, solo administradores) con una **caché de 10 minutos** para no repetir búsquedas mientras se escribe. Si Scryfall limita las consultas o no responde, el formulario sigue funcionando escribiendo el nombre a mano.
 
+## Escanear cartas con la cámara (solo administradores)
+
+Hay dos accesos al escáner:
+
+- **Importar cartas → Escanear cartas:** escaneo múltiple. Cada captura suma una carta automáticamente; arriba se ve **cuántas cartas van** y el **nombre de la última**. **Quitar última** borra la última lectura y **Listo (N)** vuelve al cuadro de Importar con las líneas ya escritas en el formato `1 Nombre (SET) 123`. Después se elige el binder y se pulsa **Importar**.
+- **Agregar carta → ícono QR** dentro de la caja de texto: escaneo de una sola carta. Al reconocerla se muestra la miniatura con el set y el número; **Usar esta carta** completa la caja de Agregar. El usuario elige el binder y pulsa **Agregar**: el escáner no guarda nada por su cuenta.
+
+Cómo funciona:
+
+- Usa la **cámara trasera** del celular (`facingMode: environment`) y la **webcam** en la computadora. El navegador pide el permiso recién al abrir el escáner, nunca al cargar la página.
+- Se apunta el **nombre** de la carta a la franja amarilla. Solo se recorta esa banda y se lee con **OCR** (Tesseract.js); el texto se corrige con el endpoint difuso de Scryfall (`/cards/named?fuzzy=`), que devuelve el set y el número exactos.
+- Si la lectura falla: **Subir foto** procesa una foto de la carta, **Escribir nombre** abre un campo editable y **Reintentar** vuelve a capturar.
+- La cámara y el OCR se apagan al cerrar el escáner. El motor OCR (unos 6,6 MB en la primera lectura) se descarga **solo al abrir el escáner**, no en la carga inicial, y se reutiliza mientras el cuadro está abierto.
+- La cámara necesita **HTTPS o localhost**. Si la app se abre por `http://192.168.x.x` en el celular, el navegador no dará acceso; en ese caso se puede subir una foto.
+- El motor y el modelo están **self-hosted** en `public/tesseract/` (`worker.min.js`, los dos cores LSTM y `eng.traineddata.gz`), sin CDN. Al actualizar `tesseract.js`, hay que volver a copiar esos archivos.
+- Límites: la luz, los reflejos, los foils y las cartas en español pueden requerir corrección manual. La impresión que elige el buscador difuso puede no ser exactamente la física; se muestra el set y el número para corregirla antes de agregar. No se detecta foil.
+
 ## Pestañas y pedidos de cartas
 
 Debajo del encabezado hay dos pestañas para todos y una tercera solo para administradores: **Inventario** (todo lo de siempre), **Solicitadas** (pedidos de cartas) y **Exportar**.
@@ -73,8 +90,8 @@ Los invitados ven la imagen de la carta al pasar el cursor (en celular, al tocar
 
 - `app/page.js`: pantalla principal (estado, filtros, orden, paginación, agregar e importar, pestañas y pedidos).
 - `app/api/*`: la API (`cards`, `lookup`, `import`, `backfill`, `users`, `requests`, `login`, `logout`). Cada archivo explica arriba qué hace.
-- `components/`: partes de la pantalla (Login, panel de administradores, caja de agregar con sugerencias, vista previa de carta, cuadrícula de imágenes, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
-- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas e historial de aceptados), `parse.js` (importación), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `printings.js` (sugerencias de impresiones al agregar), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
+- `components/`: partes de la pantalla (Login, panel de administradores, caja de agregar con sugerencias, escáner de cartas, vista previa de carta, cuadrícula de imágenes, paginación) y `Taskbar.js` (barra de tareas decorativa con reloj, parte del tema XP).
+- `lib/`: lógica sin pantalla. `db.js` (Redis e inventario), `search.js` (parser de la búsqueda con sintaxis de Scryfall), `auth.js` y `users.js` (sesión y administradores), `requests.js` (pedidos de cartas e historial de aceptados), `parse.js` (importación), `scanText.js` (limpieza del OCR y formato de las líneas escaneadas), `scryfall.js` y `cardImage.js` (reversos, tipos, colores e imágenes), `printings.js` (sugerencias de impresiones y búsqueda difusa del escáner), `shared.js` (utilidades comunes) y `api.js` (llamadas del navegador).
 
 ## Favicons y privacidad
 

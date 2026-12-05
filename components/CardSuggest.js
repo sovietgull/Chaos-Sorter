@@ -21,7 +21,7 @@ function separar(value) {
 // Si ya hay "(SET)" en el texto, la carta está elegida: no se sugieren más impresiones.
 const tieneSet = (texto) => /\([A-Za-z0-9]{2,6}\)/.test(texto);
 
-export function CardSuggest({ value, onChange, placeholder }) {
+export function CardSuggest({ value, onChange, placeholder, onScan }) {
   const [abierto, setAbierto] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -132,7 +132,7 @@ export function CardSuggest({ value, onChange, placeholder }) {
   const visible = abierto && (cargando || !!error || prints.length > 0 || nombres.length > 0);
 
   return (
-    <div className="add-sug" ref={caja}>
+    <div className={onScan ? 'add-sug con-scan' : 'add-sug'} ref={caja}>
       <input
         ref={input}
         placeholder={placeholder}
@@ -145,6 +145,23 @@ export function CardSuggest({ value, onChange, placeholder }) {
         onFocus={() => { if (prints.length || nombres.length || error) setAbierto(true); }}
         onKeyDown={onKeyDown}
       />
+
+      {onScan && (
+        <button
+          type="button"
+          className="scan-qr"
+          title="Escanear una carta con la cámara"
+          aria-label="Escanear una carta con la cámara"
+          onClick={onScan}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h3v3h-3v-3zm5 0h2v5h-3v-2h1v-3zm-5 5h2v2h-2v-2zm3 1h4v2h-4v-2z"
+            />
+          </svg>
+        </button>
+      )}
 
       {visible && (
         <div className="sug-panel" role="listbox" aria-label="Impresiones de la carta">
