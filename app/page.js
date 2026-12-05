@@ -955,8 +955,8 @@ export default function Home() {
               </tbody>
               <tfoot>
                 <tr className="total-row">
-                  <td colSpan={8 + (isAdmin ? 1 : 0) + (effView === 'all' ? 1 : 0) - 2}>Total (filtrado):</td>
-                  <td className="nw">{totalValor.total > 0 ? `${totalValor.total}${totalValor.currency ? ' ' + totalValor.currency : ''}` : '—'}</td>
+                  <td colSpan={8 + (isAdmin ? 1 : 0) + (effView === 'all' ? 1 : 0) - 2}>Total:</td>
+                  <td className="nw">{totalValor.total > 0 ? `${Math.trunc(totalValor.total).toLocaleString('es-AR')}${totalValor.currency ? ' ' + totalValor.currency : ''}` : '—'}</td>
                   <td></td>
                 </tr>
               </tfoot>
