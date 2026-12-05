@@ -272,7 +272,7 @@ button.scan-cerrar:hover:not(:disabled) { background: rgba(255, 255, 255, .28); 
   border-color: #7fd4ff; background: rgba(127, 212, 255, .16);
 }
 .scan-guia-codigo {
-  position: absolute; left: 0; right: 0; top: 79%; text-align: center;
+  position: absolute; left: 0; right: 0; top: 90%; text-align: center;
   color: #bfeaff; font-size: .7rem; text-shadow: 0 1px 3px #000;
 }
 .scan-velo {

@@ -37,11 +37,11 @@ const GUIA = {
 // Franja amarilla: el lugar ideal del nombre dentro de la carta.
 const BANDA_NOMBRE = { x: 0.06, y: 0.045, w: 0.88, h: 0.11 };
 // Franja celeste: el lugar del código de colección, abajo.
-const BANDA_CODIGO = { x: 0.06, y: 0.88, w: 0.88, h: 0.07 };
+const BANDA_CODIGO = { x: 0.06, y: 0.95, w: 0.88, h: 0.05 };
 // Zonas que se leen. La del nombre es amplia para tolerar cartas corridas;
-// la del código incluye la línea inferior completa.
+// la del código baja hasta el borde inferior, donde va la línea de colección.
 const RECORTE_NOMBRE = { x: 0.03, y: 0.025, w: 0.94, h: 0.15 };
-const RECORTE_CODIGO = { x: 0.03, y: 0.82, w: 0.94, h: 0.18 };
+const RECORTE_CODIGO = { x: 0.03, y: 0.88, w: 0.94, h: 0.15 };
 const RECORTE_GUIA = { x: 0, y: 0, w: 1, h: 1 };
 
 const estiloGuia = {
@@ -115,7 +115,7 @@ function recortar(origen, region, anchoObjetivo = 750) {
   if (r.w < 8 || r.h < 8) return null;
 
   // Suficiente resolución para el nombre o el código sin inflar el trabajo del OCR.
-  const escala = Math.min(2.5, Math.max(1, anchoObjetivo / r.w));
+  const escala = Math.min(3, Math.max(1, anchoObjetivo / r.w));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(r.w * escala));
   canvas.height = Math.max(1, Math.round(r.h * escala));
@@ -441,7 +441,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     let textoCodigo = '';
     try {
       const regionCodigo = regionCamara(video.videoWidth, video.videoHeight, RECORTE_CODIGO);
-      const canvas = recortar(video, regionCodigo, 1200);
+      const canvas = recortar(video, regionCodigo, 1600);
       if (canvas) {
         const { data } = await worker.recognize(canvas);
         textoCodigo = data?.text || '';
@@ -526,6 +526,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     return {
       fallo: parsed ? 'No se encontró; sigue intentando…' : 'No se reconoció; seguimos buscando…',
       parsed,
+      codigo: textoCodigo,
     };
   }
 
@@ -585,6 +586,10 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
           } else {
             actualizarFirma = false; // reintenta enseguida sin esperar los 3 s
             setEstadoAuto(res.fallo);
+            if (res.codigo && fallosRef.current >= 2) {
+              const muestra = String(res.codigo).replace(/\s+/g, ' ').trim().slice(0, 110);
+              if (muestra) setMensaje({ tipo: 'warn', texto: `Código leído: «${muestra}»` });
+            }
           }
           return;
         }
