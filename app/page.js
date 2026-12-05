@@ -1217,6 +1217,7 @@ export default function Home() {
           modo={scanner}
           onCerrar={() => setScanner(null)}
           onListo={scanListo}
+          onDetectar={(linea) => { setNewName(linea); setAddMsg(null); }}
         />
       )}
 

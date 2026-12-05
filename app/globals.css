@@ -240,6 +240,18 @@ button.scan-cerrar:hover:not(:disabled) { background: rgba(255, 255, 255, .28); 
 }
 .scan-contador b { color: #000; }
 
+/* Estado del escaneo automático (debajo del video) */
+.scan-auto {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+  background: #f4f8ff; border-bottom: 1px solid #d5e3f8;
+  color: #1a3a6b; font-size: .82rem; line-height: 1.3;
+}
+.scan-auto-punto {
+  width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%;
+  background: #9aa7b8; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08);
+}
+.scan-auto-punto.activo { background: #2e8b57; }
+
 /* Visor fijo 4:3: la guía y la banda se calculan con las mismas proporciones en CardScanner.js */
 .scan-video { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; overflow: hidden; }
 .scan-video video { display: block; width: 100%; height: 100%; object-fit: cover; }

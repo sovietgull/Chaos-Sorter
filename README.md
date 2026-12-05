@@ -55,17 +55,19 @@ En "Agregar carta" (solo administradores), al escribir **3 o más letras** de un
 
 Hay dos accesos al escáner:
 
-- **Importar cartas → Escanear cartas:** escaneo múltiple. Cada captura suma una carta automáticamente; arriba se ve **cuántas cartas van** y el **nombre de la última**. **Quitar última** borra la última lectura y **Listo (N)** vuelve al cuadro de Importar con las líneas ya escritas en el formato `1 Nombre (SET) 123`. Después se elige el binder y se pulsa **Importar**.
-- **Agregar carta → ícono QR** dentro de la caja de texto: escaneo de una sola carta. Al reconocerla se muestra la miniatura con el set y el número; **Usar esta carta** completa la caja de Agregar. El usuario elige el binder y pulsa **Agregar**: el escáner no guarda nada por su cuenta.
+- **Importar cartas → Escanear cartas:** escaneo múltiple y automático. Al poner una carta en la franja, el escáner la lee solo y la suma; no hay que pulsar "Capturar". Arriba se ve **cuántas cartas van** y el **nombre de la última**. Al cambiar de carta, la siguiente se agrega sola; **Quitar última** borra la última lectura y **Listo (N)** vuelve al cuadro de Importar con las líneas ya escritas en el formato `1 Nombre (SET) 123`. Después se elige el binder y se pulsa **Importar**.
+- **Agregar carta → ícono QR** dentro de la caja de texto: escaneo de una sola carta. Al reconocerla se muestra la miniatura con el set y el número y **la caja de Agregar se completa sola**; **Usar esta carta** cierra el escáner. El usuario elige el binder y pulsa **Agregar**: el escáner no guarda nada por su cuenta.
 
 Cómo funciona:
 
 - Usa la **cámara trasera** del celular (`facingMode: environment`) y la **webcam** en la computadora. El navegador pide el permiso recién al abrir el escáner, nunca al cargar la página.
 - Se apunta el **nombre** de la carta a la franja amarilla. Solo se recorta esa banda y se lee con **OCR** (Tesseract.js); el texto se corrige con el endpoint difuso de Scryfall (`/cards/named?fuzzy=`), que devuelve el set y el número exactos.
-- Si la lectura falla: **Subir foto** procesa una foto de la carta, **Escribir nombre** abre un campo editable y **Reintentar** vuelve a capturar.
+- El escaneo es **continuo**: la cámara mira la banda cada pocos cientos de milisegundos y solo hace OCR cuando la imagen cambia (o cada 3 segundos). Una carta se agrega recién cuando se lee igual en **dos pasadas seguidas**, para no agregar una lectura mientras la carta se está acomodando.
+- **No se duplica la misma carta**: una vez agregada, se ignora mientras siga enfrente. Cuando la sacás, se libera y podés escanear otra (incluso la misma carta de nuevo).
+- Si la lectura falla, el escáner sigue intentando solo. Los botones **Subir foto** y **Escribir nombre** quedan como alternativas manuales, pero no son parte del flujo normal.
 - La cámara y el OCR se apagan al cerrar el escáner. El motor OCR (unos 6,6 MB en la primera lectura) se descarga **solo al abrir el escáner**, no en la carga inicial, y se reutiliza mientras el cuadro está abierto.
 - La cámara necesita **HTTPS o localhost**. Si la app se abre por `http://192.168.x.x` en el celular, el navegador no dará acceso; en ese caso se puede subir una foto.
-- El motor y el modelo están **self-hosted** en `public/tesseract/` (`worker.min.js`, los dos cores LSTM y `eng.traineddata.gz`), sin CDN. Al actualizar `tesseract.js`, hay que volver a copiar esos archivos.
+- El motor y el modelo están **self-hosted** en `public/tesseract/` (`worker.min.js`, los tres cores LSTM —relaxed SIMD, SIMD y sin SIMD— y `eng.traineddata.gz`), sin CDN. Al actualizar `tesseract.js`, hay que volver a copiar esos archivos.
 - Límites: la luz, los reflejos, los foils y las cartas en español pueden requerir corrección manual. La impresión que elige el buscador difuso puede no ser exactamente la física; se muestra el set y el número para corregirla antes de agregar. No se detecta foil.
 
 ## Pestañas y pedidos de cartas
