@@ -22,6 +22,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { limpiarNombre, formatearLinea } from '@/lib/scanText';
+import { esperarCatalogo, reconocerSimbolo } from '@/lib/setSymbols';
 
 // El visor tiene proporción 4:3 y el video se recorta con object-fit: cover.
 // La guía y la banda del nombre se expresan en fracciones de ese cuadro visible;
@@ -34,10 +35,14 @@ const GUIA = {
   arr: (1 - 0.90) / 2,
 };
 // Franja amarilla: el lugar ideal del nombre dentro de la carta.
-const BANDA = { x: 0.06, y: 0.045, w: 0.88, h: 0.11 };
-// Zona que se lee: la parte superior de la carta, más amplia que la franja,
-// para tolerar cartas corridas o nombres en una posición algo distinta.
-const RECORTE = { x: 0.03, y: 0.01, w: 0.94, h: 0.25 };
+const BANDA_NOMBRE = { x: 0.06, y: 0.045, w: 0.88, h: 0.11 };
+// Franja celeste: el lugar del código de colección, abajo.
+const BANDA_CODIGO = { x: 0.06, y: 0.88, w: 0.88, h: 0.07 };
+// Zonas que se leen. La del nombre es amplia para tolerar cartas corridas;
+// la del código incluye la línea inferior completa.
+const RECORTE_NOMBRE = { x: 0.03, y: 0.025, w: 0.94, h: 0.15 };
+const RECORTE_CODIGO = { x: 0.03, y: 0.82, w: 0.94, h: 0.18 };
+const RECORTE_GUIA = { x: 0, y: 0, w: 1, h: 1 };
 
 const estiloGuia = {
   position: 'absolute',
@@ -46,12 +51,19 @@ const estiloGuia = {
   width: `${GUIA.ancho * 100}%`,
   height: `${GUIA.alto * 100}%`,
 };
-const estiloBanda = {
+const estiloBandaNombre = {
   position: 'absolute',
-  left: `${BANDA.x * 100}%`,
-  top: `${BANDA.y * 100}%`,
-  width: `${BANDA.w * 100}%`,
-  height: `${BANDA.h * 100}%`,
+  left: `${BANDA_NOMBRE.x * 100}%`,
+  top: `${BANDA_NOMBRE.y * 100}%`,
+  width: `${BANDA_NOMBRE.w * 100}%`,
+  height: `${BANDA_NOMBRE.h * 100}%`,
+};
+const estiloBandaCodigo = {
+  position: 'absolute',
+  left: `${BANDA_CODIGO.x * 100}%`,
+  top: `${BANDA_CODIGO.y * 100}%`,
+  width: `${BANDA_CODIGO.w * 100}%`,
+  height: `${BANDA_CODIGO.h * 100}%`,
 };
 
 const ESPERA_ENTRE_LECTURAS = 300; // pausa después de cada OCR
@@ -64,20 +76,25 @@ const MOVIMIENTO_FIRMA = 10; // cambio entre dos miradas seguidas = se está mov
 const MOVIMIENTO_OCR = 30; // cambio muy grande durante el OCR para descartar la lectura
 const FALLOS_PARA_LIBERAR = 3; // lecturas seguidas sin carta para permitir la misma de nuevo
 const FIRMA_ANCHO = 24;
-const FIRMA_ALTO = 8;
+const FIRMA_ALTO = 32;
 
-// Región del cuadro de video que corresponde a la banda del nombre.
+// Región del cuadro de video que corresponde a un recorte de la carta.
 // Tiene en cuenta el recorte de object-fit: cover para que coincida con lo que ve el usuario.
-function regionCamara(vw, vh) {
+function regionCamara(vw, vh, recorte = RECORTE_NOMBRE) {
   const visW = Math.min(vw, vh * VISOR_ASPECTO);
   const visH = Math.min(vh, vw / VISOR_ASPECTO);
   const offX = (vw - visW) / 2;
   const offY = (vh - visH) / 2;
-  const bx = GUIA.izq + GUIA.ancho * RECORTE.x;
-  const by = GUIA.arr + GUIA.alto * RECORTE.y;
-  const bw = GUIA.ancho * RECORTE.w;
-  const bh = GUIA.alto * RECORTE.h;
+  const bx = GUIA.izq + GUIA.ancho * recorte.x;
+  const by = GUIA.arr + GUIA.alto * recorte.y;
+  const bw = GUIA.ancho * recorte.w;
+  const bh = GUIA.alto * recorte.h;
   return { x: offX + bx * visW, y: offY + by * visH, w: bw * visW, h: bh * visH };
+}
+
+// Toda la carta: se usa para detectar cambios y movimientos, no para leer.
+function regionGuia(vw, vh) {
+  return regionCamara(vw, vh, RECORTE_GUIA);
 }
 
 function medidas(origen) {
@@ -87,7 +104,7 @@ function medidas(origen) {
 }
 
 // Recorta una región de la cámara o de una foto y la agranda para el OCR.
-function recortar(origen, region) {
+function recortar(origen, region, anchoObjetivo = 750) {
   const { ancho, alto } = medidas(origen);
   const r = {
     x: Math.max(0, region.x),
@@ -97,8 +114,8 @@ function recortar(origen, region) {
   };
   if (r.w < 8 || r.h < 8) return null;
 
-  // Suficiente resolución para el nombre sin inflar el trabajo del OCR.
-  const escala = Math.min(1.5, Math.max(1, 750 / r.w));
+  // Suficiente resolución para el nombre o el código sin inflar el trabajo del OCR.
+  const escala = Math.min(2.5, Math.max(1, anchoObjetivo / r.w));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(r.w * escala));
   canvas.height = Math.max(1, Math.round(r.h * escala));
@@ -348,43 +365,57 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
     if (worker) worker.terminate().catch(() => {});
   }
 
-  async function consultarCarta(nombre) {
+  async function consultarCarta({ name = '', set = '', number = '', code = '' } = {}) {
+    const params = new URLSearchParams({ scan: '1' });
+    if (name) params.set('name', name);
+    if (set) params.set('set', set);
+    if (number) params.set('number', number);
+    if (code) params.set('code', code);
     try {
-      const r = await api('/api/lookup?scan=1&name=' + encodeURIComponent(nombre));
-      if (!r.ok) return { error: r.data?.error || 'No se encontró la carta.' };
+      const r = await api('/api/lookup?' + params.toString());
+      if (!r.ok) return { error: r.data?.error || 'No se encontró la carta.', parsed: r.data?.parsed };
       return { carta: r.data };
     } catch {
       return { error: 'No se pudo consultar el catálogo. Revisa la conexión.' };
     }
   }
 
+  // Comprueba si la carta se movió mucho durante una lectura.
+  function seMovio(video, region, firmaAntes) {
+    let despues = null;
+    try { despues = firmaBanda(video, region); } catch {}
+    return !!(firmaAntes && despues && diferenciaFirma(firmaAntes, despues) >= MOVIMIENTO_OCR);
+  }
+
   // Agrega o muestra una carta ya confirmada (la usan el escaneo, la foto y el modo manual).
-  function aplicarCarta(carta) {
+  function aplicarCarta(carta, source) {
     if (!carta?.name) return;
     const clave = claveDe(carta);
     ultimaClaveRef.current = clave;
     fallosRef.current = 0;
     setMensaje(null);
+    const como = source === 'code' ? ' por código' : source === 'symbol' ? ' por símbolo' : source === 'name+number' ? ' por nombre y número' : source === 'name' ? ' por nombre' : '';
     if (modo === 'single') {
       setEncontrada(carta);
       // La caja de "Agregar carta" se completa sola; el usuario solo elige el binder.
       if (onDetectar) onDetectar(formatearLinea(carta));
       setMensaje({ tipo: 'ok', texto: `Encontrada: ${carta.name} · ${carta.set} ${carta.number}` });
-      setEstadoAuto('Carta detectada. Ya se completó la caja de Agregar. Pulsa "Usar esta carta" para cerrar.');
+      setEstadoAuto(`Carta detectada${como}. Ya se completó la caja de Agregar. Pulsa "Usar esta carta" para cerrar.`);
     } else {
       setEscaneadas((prev) => [...prev, { nombre: carta.name, linea: formatearLinea(carta) }]);
       setUltimo(carta.name);
       setMensaje({ tipo: 'ok', texto: `Agregada: ${carta.name}` });
-      setEstadoAuto('Agregada. Cambia la carta para escanear la siguiente.');
+      setEstadoAuto(`Agregada${como}. Cambia la carta para escanear la siguiente.`);
     }
     pausaHastaRef.current = Date.now() + PAUSA_TRAS_AGREGAR;
   }
 
-  // Lee un cuadro y devuelve { carta }, { fallo }, { movido } o { fatal }.
+  // Lee un cuadro y devuelve { carta, source }, { fallo }, { movido } o { fatal }.
+  // Primero prueba el código inferior; si no alcanza, lee el nombre.
   // No agrega nada: el bucle decide después de comprobar que la carta no se movió.
-  async function procesarAuto(video, region, firmaAntes) {
+  async function procesarAuto(video, regionGuia, firmaAntes) {
     setAutoLeyendo(true);
-    setEstadoAuto('Leyendo carta…');
+    setEstadoAuto('Leyendo código…');
 
     let worker;
     try {
@@ -404,40 +435,98 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
       return {};
     }
 
-    let texto = '';
+    let parsed = null;
+
+    // 1) Código de colección de la parte inferior: no depende del idioma ni del nombre.
+    let textoCodigo = '';
     try {
-      const canvas = recortar(video, region);
+      const regionCodigo = regionCamara(video.videoWidth, video.videoHeight, RECORTE_CODIGO);
+      const canvas = recortar(video, regionCodigo, 1200);
       if (canvas) {
         const { data } = await worker.recognize(canvas);
-        texto = data?.text || '';
+        textoCodigo = data?.text || '';
       }
     } catch {
-      texto = '';
+      textoCodigo = '';
+    }
+
+    if (!vivoRef.current) return {};
+    if (pausaManualRef.current) return {};
+    if (seMovio(video, regionGuia, firmaAntes)) {
+      setAutoLeyendo(false);
+      setProgreso('');
+      return { movido: true };
+    }
+
+    if (/\d/.test(textoCodigo)) {
+      setProgreso('');
+      setEstadoAuto('Buscando por código…');
+      const res = await consultarCarta({ code: textoCodigo.slice(0, 400) });
+      if (!vivoRef.current || pausaManualRef.current) return {};
+      if (res.carta) {
+        setAutoLeyendo(false);
+        setProgreso('');
+        return { carta: res.carta, source: 'code' };
+      }
+      parsed = res.parsed || null;
+    }
+
+    // 2) Nombre + número: la vía principal para cartas viejas que no imprimen
+    //    el set. El servidor cruza el nombre corregido con el número leído.
+    setAutoLeyendo(true);
+    setEstadoAuto('Leyendo nombre…');
+    let textoNombre = '';
+    try {
+      const regionNombre = regionCamara(video.videoWidth, video.videoHeight, RECORTE_NOMBRE);
+      const canvas = recortar(video, regionNombre, 750);
+      if (canvas) {
+        const { data } = await worker.recognize(canvas);
+        textoNombre = data?.text || '';
+      }
+    } catch {
+      textoNombre = '';
     }
 
     if (!vivoRef.current) return {};
     setAutoLeyendo(false);
     setProgreso('');
-
-    // Si la imagen cambió mientras hacíamos OCR, la lectura puede ser borrosa.
-    let firmaDespues = null;
-    try { firmaDespues = firmaBanda(video, region); } catch {}
-    if (firmaAntes && firmaDespues && diferenciaFirma(firmaAntes, firmaDespues) >= MOVIMIENTO_OCR) {
-      return { movido: true };
-    }
-
-    // Si el usuario abrió el modo manual o subió una foto mientras leíamos, no apliques.
     if (pausaManualRef.current) return {};
+    if (seMovio(video, regionGuia, firmaAntes)) return { movido: true };
 
-    const nombre = limpiarNombre(texto);
-    if (!nombre || nombre.length < 3) {
-      return { fallo: 'No se reconoció; seguimos buscando…' };
+    const nombre = limpiarNombre(textoNombre);
+    if (nombre && nombre.length >= 3) {
+      setEstadoAuto('Buscando por nombre…');
+      const res = await consultarCarta({ name: nombre, number: parsed?.number });
+      if (!vivoRef.current || pausaManualRef.current) return {};
+      if (res.carta) return { carta: res.carta, source: res.carta.source || 'name' };
     }
 
-    const res = await consultarCarta(nombre);
-    if (!vivoRef.current || pausaManualRef.current) return {};
-    if (res.error) return { fallo: 'No se encontró; sigue intentando…' };
-    return { carta: res.carta };
+    // 3) Símbolo de expansión: último recurso si había número pero el nombre
+    //    no alcanzó (por ejemplo, nombre ilegible en una carta vieja).
+    if (parsed?.number) {
+      setProgreso('');
+      setEstadoAuto('Reconociendo símbolo…');
+      let catalogo = [];
+      try { catalogo = await esperarCatalogo(2500); } catch { catalogo = []; }
+      if (!vivoRef.current || pausaManualRef.current) return {};
+      if (catalogo.length) {
+        const setSimbolo = reconocerSimbolo(video, regionGuia, catalogo);
+        if (setSimbolo) {
+          const res = await consultarCarta({ set: setSimbolo, number: parsed.number });
+          if (!vivoRef.current || pausaManualRef.current) return {};
+          if (res.carta) {
+            setAutoLeyendo(false);
+            setProgreso('');
+            return { carta: res.carta, source: 'symbol' };
+          }
+        }
+      }
+    }
+
+    return {
+      fallo: parsed ? 'No se encontró; sigue intentando…' : 'No se reconoció; seguimos buscando…',
+      parsed,
+    };
   }
 
   // Bucle: espera que la imagen se quede quieta, evita OCR si no cambió y lee una vez.
@@ -453,7 +542,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
       return;
     }
 
-    const region = regionCamara(video.videoWidth, video.videoHeight);
+    const region = regionGuia(video.videoWidth, video.videoHeight);
     let firma = null;
     try { firma = firmaBanda(video, region); } catch { firma = null; }
     const ahora = Date.now();
@@ -507,7 +596,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
             setEstadoAuto('Misma carta; cambia la carta para continuar.');
             return;
           }
-          aplicarCarta(res.carta);
+          aplicarCarta(res.carta, res.source);
         }
       })
       .catch(() => {})
@@ -515,6 +604,10 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
         procesandoRef.current = false;
         if (actualizarFirma) firmaRef.current = firmaResultado;
         ultimoOcrRef.current = Date.now();
+        if (vivoRef.current) {
+          setAutoLeyendo(false);
+          setProgreso('');
+        }
         programarBucle(ESPERA_ENTRE_LECTURAS);
       });
   }
@@ -545,7 +638,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
 
     setOcupado(true);
     setMensaje(null);
-    const res = await consultarCarta(nombre);
+    const res = await consultarCarta({ name: nombre });
     if (!vivoRef.current) return;
     setOcupado(false);
 
@@ -605,7 +698,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
         return;
       }
 
-      const res = await consultarCarta(nombre);
+      const res = await consultarCarta({ name: nombre });
       if (!vivoRef.current) return;
       if (res.error) {
         setMensaje({ tipo: 'warn', texto: res.error });
@@ -718,8 +811,10 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
           <video ref={videoRef} playsInline muted autoPlay />
           <div className="scan-guia">
             <div className="scan-marco" style={estiloGuia}>
-              <div className="scan-banda" style={estiloBanda} />
+              <div className="scan-banda" style={estiloBandaNombre} />
               <span className="scan-guia-texto">Coloca el nombre en la franja amarilla</span>
+              <span className="scan-guia-codigo">Código de colección</span>
+              <div className="scan-banda scan-banda-codigo" style={estiloBandaCodigo} />
             </div>
           </div>
 
@@ -743,7 +838,7 @@ export function CardScanner({ modo = 'multi', onCerrar, onListo, onDetectar, onL
 
         <div className="scan-auto" aria-live="polite">
           <span className={autoLeyendo ? 'scan-auto-punto activo' : 'scan-auto-punto'} />
-          <span>{autoLeyendo ? (progreso || 'Leyendo carta…') : estadoAuto}</span>
+          <span>{autoLeyendo ? (progreso || estadoAuto) : estadoAuto}</span>
         </div>
 
         {mensaje && <div className={`msg ${mensaje.tipo} scan-mensaje`}>{mensaje.texto}</div>}

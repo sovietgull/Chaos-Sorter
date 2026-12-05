@@ -15,13 +15,27 @@ export async function GET(req) {
 
   const params = new URL(req.url).searchParams;
 
-  // Rama del escáner: devuelve una sola carta con su set y número exactos.
+  // Rama del escáner: código inferior primero y nombre como respaldo.
   if (params.get('scan') === '1') {
-    const texto = String(params.get('name') || '').trim();
-    if (texto.length < 3) return NextResponse.json({ error: 'El nombre es demasiado corto' }, { status: 400 });
-    if (texto.length > 120) return NextResponse.json({ error: 'El nombre es demasiado largo' }, { status: 400 });
-    const carta = await suggestCard(texto);
-    if (carta.error) return NextResponse.json({ error: carta.error }, { status: carta.status || 502 });
+    const name = String(params.get('name') || '').trim();
+    const set = String(params.get('set') || '').trim();
+    const number = String(params.get('number') || '').trim();
+    const code = String(params.get('code') || '').trim();
+
+    if (!name && !set && !number && !code) {
+      return NextResponse.json({ error: 'Falta el nombre o el código de la carta' }, { status: 400 });
+    }
+    if (name.length > 120 || code.length > 400 || set.length > 8 || number.length > 12) {
+      return NextResponse.json({ error: 'Los datos de la carta son demasiado largos' }, { status: 400 });
+    }
+    if (!code && !set && !number && name.length < 3) {
+      return NextResponse.json({ error: 'El nombre es demasiado corto' }, { status: 400 });
+    }
+
+    const carta = await suggestCard({ name, set, number, codeText: code });
+    if (carta.error) {
+      return NextResponse.json({ error: carta.error, parsed: carta.parsed }, { status: carta.status || 404 });
+    }
     return NextResponse.json(carta);
   }
 

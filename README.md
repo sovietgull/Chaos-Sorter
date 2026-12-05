@@ -61,14 +61,19 @@ Hay dos accesos al escáner:
 Cómo funciona:
 
 - Usa la **cámara trasera** del celular (`facingMode: environment`) y la **webcam** en la computadora. El navegador pide el permiso recién al abrir el escáner, nunca al cargar la página.
-- Se coloca la carta dentro del recuadro y el **nombre** en la franja amarilla. El **OCR** (Tesseract.js) lee la **parte superior** de la carta, un poco más amplia que la franja, para tolerar cartas corridas o nombres en una posición algo distinta; el texto se corrige con el endpoint difuso de Scryfall (`/cards/named?fuzzy=`), que devuelve el set y el número exactos.
-- El escaneo es **continuo**: la cámara mira la banda cada pocos cientos de milisegundos, espera a que la imagen se quede quieta y solo hace OCR cuando la imagen cambió (o cada 3 segundos). Hace **una sola lectura por carta**; si la carta se mueve durante la lectura, descarta el resultado y lo intenta de nuevo, en lugar de exigir una segunda confirmación.
+- La carta se coloca dentro del recuadro. La **franja amarilla** marca el nombre y la **franja celeste** el código de colección de la parte inferior.
+- La identificación usa varias señales, en este orden:
+  1. **Código inferior** (número, set e idioma) en cartas modernas: resuelve la impresión exacta sin depender del idioma ni de la posición del nombre. Esto cubre cartas en **Phyrexian**, **Secret Lair** y otros idiomas.
+  2. **Nombre corregido + número**: si la carta es vieja y no imprime el set, el OCR lee el nombre y el número; el servidor corrige el nombre y busca la impresión que coincide con ese número.
+  3. **Símbolo de expansión**: último recurso para cartas viejas con el nombre ilegible. Compara el símbolo contra los íconos de los sets y lo cruza con el número. El catálogo de símbolos se carga solo si hace falta.
+  Si nada alcanza, queda el nombre difuso y el panel manual.
+- El escaneo es **continuo**: la cámara mira la tarjeta cada pocos cientos de milisegundos, espera a que la imagen se quede quieta y solo hace OCR cuando la imagen cambió (o cada 3 segundos). Hace **una sola lectura del código y, si hace falta, una del nombre**; si la carta se mueve durante la lectura, descarta el resultado y lo intenta de nuevo.
 - **No se duplica la misma carta**: una vez agregada, se ignora mientras siga enfrente. Cuando la sacas, se libera y puedes escanear otra (incluso la misma carta de nuevo).
 - Si la lectura falla, el escáner sigue intentando solo. Los botones **Subir foto** y **Escribir nombre** quedan como alternativas manuales, pero no son parte del flujo normal.
 - La cámara y el OCR se apagan al cerrar el escáner. El motor OCR (unos 6,6 MB en la primera lectura) se descarga **solo al abrir el escáner**, no en la carga inicial, y se reutiliza mientras el cuadro está abierto.
 - La cámara necesita **HTTPS o localhost**. Si la app se abre por `http://192.168.x.x` en el celular, el navegador no dará acceso; en ese caso se puede subir una foto.
 - El motor y el modelo están **self-hosted** en `public/tesseract/` (`worker.min.js`, los tres cores LSTM —relaxed SIMD, SIMD y sin SIMD— y `eng.traineddata.gz`), sin CDN. Al actualizar `tesseract.js`, hay que volver a copiar esos archivos.
-- Límites: la luz, los reflejos, los foils y las cartas en español pueden requerir corrección manual. La impresión que elige el buscador difuso puede no ser exactamente la física; se muestra el set y el número para corregirla antes de agregar. No se detecta foil.
+- Límites: la luz, los reflejos, los foils y las cartas en español pueden requerir corrección manual. En cartas viejas sin set impreso se usa **nombre + número**; si el nombre también es ilegible, el **símbolo** puede ayudar, pero no siempre alcanza, y una carta vieja en un idioma no inglés puede necesitar corrección manual. La impresión elegida puede no ser exactamente la física; se muestra el set y el número para corregirla antes de agregar. No se detecta foil.
 
 ## Pestañas y pedidos de cartas
 
