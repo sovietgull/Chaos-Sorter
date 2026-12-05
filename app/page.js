@@ -704,8 +704,7 @@ export default function Home() {
           <div className="panel">
             <h2>Importar cartas</h2>
             <p className="small" style={{ marginTop: 0 }}>
-              JSON (lista de nombres u objetos), CSV (exportación de ManaBox o columnas name/quantity) o texto plano (una carta por línea: &quot;1 Nombre (SET) 123&quot;, &quot;3x Nombre&quot; o solo el nombre). Los datos extra (set, número, foil, etc.) se guardan si vienen y se omiten si no.
-              Si el archivo trae binders con código (ej. AA-001), se respetan; el campo &quot;Binder&quot; se usa para las cartas que no traen uno. Si lo dejas vacío, van al binder más vacío.
+              JSON, CSV o texto plano.
             </p>
             <div className="row" style={{ marginBottom: 10 }}>
               <div className="grow"><input type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" onChange={onFile} /></div>
