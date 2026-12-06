@@ -1035,7 +1035,7 @@ export default function Home() {
             <div className="panel">
               <h2>Cartas que te pidieron</h2>
               <p className="small" style={{ marginTop: 0 }}>
-                La columna Binder(s) mira TU inventario: si ya tienes la carta se ve en qué binder está; si no, "—". <b>Aceptar</b> quita las copias pedidas de tus binders (las filas que quedan en 0 se eliminan solas) y borra el pedido; <b>Rechazar</b> solo lo borra.
+                <b>Aceptar</b> quita las copias pedidas de tus binders y borra el pedido; <b>Rechazar</b> borra la solicitud.
               </p>
               {peds.length === 0 ? (
                 <div className="empty">Nadie te ha pedido cartas todavía.</div>
@@ -1099,7 +1099,7 @@ export default function Home() {
             <div className="panel">
               <h2>Historial de cartas entregadas</h2>
               <p className="small" style={{ marginTop: 0 }}>
-                Las cartas que te pidieron y aceptaste, con quién las pidió. Quedan solo el nombre de la carta y quién la pidió (sin copias ni fechas), y se guardan las últimas 300.
+                Las cartas que te pidieron y aceptaste, se guardan las últimas 300.
               </p>
               {hist.length === 0 ? (
                 <div className="empty">Todavía no aceptaste ningún pedido.</div>
