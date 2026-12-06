@@ -93,8 +93,7 @@ export function ExportPanel({ cards = [], users = [], boxes = [] }) {
     <div className="panel">
       <h2>Exportar cartas</h2>
       <p className="small" style={{ marginTop: 0 }}>
-        Elegí uno o varios administradores y binders. El CSV incluye todas las copias de esa
-        selección (no solo una página) y se puede volver a importar en la app.
+        El CSV incluye todas las copias de la selección de Administradores y Binders.
       </p>
 
       <div className="export-grid">
