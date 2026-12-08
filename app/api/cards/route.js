@@ -3,7 +3,7 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { parseImport } from '@/lib/parse';
-import { listAll, addMany, removeCard, removeMany, ensureMigrated } from '@/lib/db';
+import { listAll, addMany, removeCard, removeMany, ensureMigrated, inventoryVersion } from '@/lib/db';
 import { normBinder, isBinderCode, compareCards } from '@/lib/shared';
 import { listUsers, principal, userExists } from '@/lib/users';
 import { enrichItems } from '@/lib/scryfall';
@@ -18,17 +18,40 @@ export async function GET(req) {
   if (!s) return deny(401, 'No autenticado');
   const session = { role: s.role, user: s.user || null, owner: s.owner || null, principal: !!s.principal };
   try {
+    const params = new URL(req.url).searchParams;
+
+    // Datos mínimos para arrancar: sesión y administradores, sin inventarios.
+    // El navegador después pide cada inventario por separado (?owner=), así
+    // ninguna respuesta junta las cartas de todos y no se pasa de 4,5 MB.
+    if (params.get('meta') === '1') {
+      return NextResponse.json(
+        { users: await listUsers(), session },
+        { headers: { 'Cache-Control': 'private, no-cache' } },
+      );
+    }
+
     await ensureMigrated(principal().owner);
-    const only = new URL(req.url).searchParams.get('owner');
+    const only = params.get('owner');
     if (only) {
       if (only !== principal().owner && !(await userExists(only))) return deny(404, 'El administrador no existe');
+      // ETag por versión: si el inventario no cambió, 304 sin leer el hash.
+      const etag = `"${only}-${await inventoryVersion(only)}"`;
+      const inm = req.headers.get('if-none-match') || '';
+      const coincide = inm.split(',').map((v) => v.trim()).includes(etag);
+      const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
+      if (coincide) return new NextResponse(null, { status: 304, headers });
       const l = await listAll(only);
-      return NextResponse.json({
-        cards: l.cards.map((c) => ({ ...c, owner: only, uid: `${only}::${c.id}` })),
-        boxes: l.boxes.map((b) => ({ ...b, owner: only })),
-        autos: { [only]: l.auto },
-        session,
-      });
+      return NextResponse.json(
+        {
+          // Sin owner/uid repetidos: el navegador los deriva del dueño pedido.
+          // Así la respuesta de cada administrador es más chica.
+          cards: l.cards,
+          boxes: l.boxes,
+          autos: { [only]: l.auto },
+          session,
+        },
+        { headers },
+      );
     }
 
     const users = await listUsers();

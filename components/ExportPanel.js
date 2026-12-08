@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { construirCsv, seleccionarCartas } from '@/lib/csv';
 
-export function ExportPanel({ cards = [], users = [], boxes = [] }) {
+export function ExportPanel({ cards = [], users = [], boxes = [], loading = false }) {
   // Todo aparece marcado por defecto; estos conjuntos guardan lo que el usuario desmarcó.
   const [sinOwners, setSinOwners] = useState(() => new Set());
   const [sinBoxes, setSinBoxes] = useState(() => new Set());
@@ -93,7 +93,9 @@ export function ExportPanel({ cards = [], users = [], boxes = [] }) {
     <div className="panel">
       <h2>Exportar cartas</h2>
       <p className="small" style={{ marginTop: 0 }}>
-        El CSV incluye todas las copias de la selección de Administradores y Binders.
+        {loading
+          ? 'Cargando el resto de los inventarios…'
+          : 'Elegí uno o varios administradores y binders. El CSV incluye todas las copias de esa selección (no solo una página) y se puede volver a importar en la app.'}
       </p>
 
       <div className="export-grid">
@@ -147,7 +149,7 @@ export function ExportPanel({ cards = [], users = [], boxes = [] }) {
           <b>{filas.length}</b> {filas.length === 1 ? 'carta' : 'cartas'} ·{' '}
           <b>{copias}</b> {copias === 1 ? 'copia' : 'copias'}
         </span>
-        <button type="button" disabled={!filas.length} onClick={descargar}>Exportar CSV</button>
+        <button type="button" disabled={!filas.length || loading} onClick={descargar}>Exportar CSV</button>
       </div>
       {msg && <div className="msg ok">{msg}</div>}
     </div>

@@ -2,7 +2,9 @@
 
 // Página única de la app. Tres vistas según la sesión:
 //  - Login (sin sesión), Invitado (solo lectura) y Administrador (agrega, importa y elimina en SU inventario).
-// Al cargar se descargan los inventarios de TODOS los administradores y el navegador filtra, ordena y pagina;
+// Al cargar se descargan la sesión y la lista de administradores; después cada
+// inventario se pide por separado (el propio al abrir, los demás bajo demanda) y
+// el navegador filtra, ordena y pagina sobre lo ya cargado;
 // tras una acción propia solo se refresca el inventario propio (reloadMine).
 // Las partes grandes viven en components/ (Login, AdminsPanel, CardPreview, Pager).
 
@@ -137,6 +139,16 @@ export default function Home() {
   const [open, setOpen] = useState({});
   const [selected, setSelected] = useState({});
   const [mode, setMode] = useState('table'); // 'table' = tabla de datos, 'images' = cuadrícula de imágenes
+  const [loadingData, setLoadingData] = useState(false); // cargando inventarios por partes
+
+  // Carga por administrador: se recuerda qué inventarios ya están en pantalla y
+  // el ETag de cada uno para no volver a descargarlos si no cambiaron.
+  const usersRef = useRef([]);
+  const meRef = useRef(null);
+  const viewRef = useRef(null);
+  const loadedRef = useRef(new Set());
+  const etagsRef = useRef({});
+  const inflightRef = useRef(new Map());
 
   const [newName, setNewName] = useState('');
   const [newBinder, setNewBinder] = useState('');
@@ -235,47 +247,113 @@ export default function Home() {
   }, []);
   useEffect(() => { clearTimeout(timerRef.current); setTip(null); }, [page, pageSize, query, boxFilter, mode]);
 
-  // Aplica una respuesta completa de /api/cards: los inventarios de todos los administradores
-  const applyAll = useCallback((d) => {
-    setCards(d.cards); setBoxes(d.boxes);
-    setAutos(d.autos || {}); setUsers(d.users || []);
-    // Se descartan de la selección las cartas que ya no existen
-    const ids = new Set(d.cards.map((c) => c.uid));
+  // Reemplaza en pantalla las cartas y binders de UN dueño, sin tocar los demás.
+  const applyOwner = useCallback((owner, d) => {
+    const rank = Object.fromEntries(usersRef.current.map((u, i) => [u.owner, i]));
+    const nuevas = (d.cards || []).map((c) => ({ ...c, owner, uid: c.uid || `${owner}::${c.id}` }));
+    setCards((prev) => [...prev.filter((c) => c.owner !== owner), ...nuevas].sort((a, b) => compareCards(a, b, rank)));
+    setBoxes((prev) => [
+      ...prev.filter((b) => b.owner !== owner),
+      ...(d.boxes || []).map((b) => ({ ...b, owner })),
+    ]);
+    setAutos((prev) => ({ ...prev, ...(d.autos || {}) }));
+    const fresh = new Set(nuevas.map((c) => c.uid));
     setSelected((prev) => {
       const next = {};
-      for (const k of Object.keys(prev)) if (prev[k] && ids.has(k)) next[k] = true;
+      for (const k of Object.keys(prev)) {
+        if (prev[k] && (!k.startsWith(owner + '::') || fresh.has(k))) next[k] = true;
+      }
       return next;
     });
   }, []);
 
-  // Carga completa (todos los inventarios + la sesión). Devuelve true si salió bien.
-  const load = useCallback(async () => {
-    const r = await api('/api/cards');
+  // Carga o revalida el inventario de un dueño. Con force y ETag guardado, si
+  // nada cambió el servidor responde 304 y no se descarga el hash completo.
+  const loadOwner = useCallback(async (owner, { force = false } = {}) => {
+    if (!owner) return false;
+    if (!force && loadedRef.current.has(owner)) return true;
+    if (inflightRef.current.has(owner)) return inflightRef.current.get(owner);
+    const promesa = (async () => {
+      setLoadingData(true);
+      try {
+        const etag = force && loadedRef.current.has(owner) ? etagsRef.current[owner] : '';
+        const r = await api(
+          '/api/cards?owner=' + encodeURIComponent(owner),
+          'GET',
+          undefined,
+          etag ? { headers: { 'If-None-Match': etag } } : undefined,
+        );
+        if (r.status === 401) { setRole(null); setMe(null); return false; }
+        if (r.status === 304) { loadedRef.current.add(owner); return true; }
+        if (!r.ok) return false;
+        etagsRef.current[owner] = r.etag || '';
+        applyOwner(owner, r.data);
+        loadedRef.current.add(owner);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        inflightRef.current.delete(owner);
+        setLoadingData(inflightRef.current.size > 0);
+      }
+    })();
+    inflightRef.current.set(owner, promesa);
+    setLoadingData(true);
+    return promesa;
+  }, [applyOwner]);
+
+  // Carga los dueños que falten, en lotes chicos para no disparar N funciones a la vez.
+  const loadAllOwners = useCallback(async ({ force = false, users: lista = null } = {}) => {
+    const owners = (lista || usersRef.current).map((u) => u.owner);
+    let ok = true;
+    for (let i = 0; i < owners.length; i += 4) {
+      const res = await Promise.all(owners.slice(i, i + 4).map((o) => loadOwner(o, { force })));
+      if (res.some((x) => x === false)) ok = false;
+    }
+    return ok;
+  }, [loadOwner]);
+
+  // Carga inicial: primero sesión y lista de administradores; después solo el
+  // inventario que se va a ver (el propio para un administrador, todos para un invitado).
+  const load = useCallback(async ({ force = false } = {}) => {
+    const r = await api('/api/cards?meta=1');
     if (r.status === 401) { setRole(null); setMe(null); return false; }
-    if (r.ok) { setRole(r.data.session.role); setMe(r.data.session); applyAll(r.data); }
-    return r.ok;
-  }, [applyAll]);
+    if (!r.ok) return false;
+    const s = r.data.session;
+    const us = r.data.users || [];
+    usersRef.current = us;
+    meRef.current = s;
+    setRole(s.role); setMe(s); setUsers(us);
 
-  // Refresca solo MI inventario (tras agregar, importar o eliminar): evita volver a descargar el de todos
+    const known = new Set(us.map((u) => u.owner));
+    setCards((prev) => prev.filter((c) => known.has(c.owner)));
+    setBoxes((prev) => prev.filter((b) => known.has(b.owner)));
+    setAutos((prev) => Object.fromEntries(Object.entries(prev).filter(([o]) => known.has(o))));
+    for (const o of [...loadedRef.current]) if (!known.has(o)) loadedRef.current.delete(o);
+    for (const o of Object.keys(etagsRef.current)) if (!known.has(o)) delete etagsRef.current[o];
+    if (force) { loadedRef.current.clear(); etagsRef.current = {}; }
+
+    const deseado = viewRef.current && (viewRef.current === 'all' || known.has(viewRef.current))
+      ? viewRef.current
+      : s.role === 'admin' && s.owner ? s.owner : 'all';
+    if (deseado === 'all') await loadAllOwners({ force, users: us });
+    else await loadOwner(deseado, { force });
+    return true;
+  }, [loadOwner, loadAllOwners]);
+
+  // Refresca solo MI inventario (tras agregar, importar o eliminar). El ETag
+  // evita descargar de nuevo si el servidor dice que nada cambió.
   const reloadMine = useCallback(async () => {
-    const owner = me?.owner;
-    if (!owner) { await load(); return; }
-    const r = await api('/api/cards?owner=' + encodeURIComponent(owner));
-    if (r.status === 401) { setRole(null); setMe(null); return; }
-    if (!r.ok) { await load(); return; }
-    const rank = Object.fromEntries(users.map((u, i) => [u.owner, i]));
-    setCards((prev) => [...prev.filter((c) => c.owner !== owner), ...r.data.cards].sort((a, b) => compareCards(a, b, rank)));
-    setBoxes((prev) => [...prev.filter((b) => b.owner !== owner), ...r.data.boxes]);
-    setAutos((prev) => ({ ...prev, ...r.data.autos }));
-    const fresh = new Set(r.data.cards.map((c) => c.uid));
-    setSelected((prev) => {
-      const next = {};
-      for (const k of Object.keys(prev)) if (prev[k] && (!k.startsWith(owner + '::') || fresh.has(k))) next[k] = true;
-      return next;
-    });
-  }, [me, users, load]);
+    const owner = meRef.current?.owner;
+    if (!owner) { await load({ force: true }); return; }
+    await loadOwner(owner, { force: true });
+  }, [loadOwner, load]);
 
-  // Al abrir la página: una sola petición trae la sesión y los inventarios
+  useEffect(() => { usersRef.current = users; }, [users]);
+  useEffect(() => { meRef.current = me; }, [me]);
+  useEffect(() => { viewRef.current = view; }, [view]);
+
+  // Al abrir la página: sesión + lista de administradores y el inventario inicial.
   useEffect(() => {
     (async () => {
       await load();
@@ -292,7 +370,8 @@ export default function Home() {
     if (tab === 'pedidas' && role === 'admin') loadPeds();
   }, [tab, role, loadPeds]);
 
-  // `cards` y `boxes` contienen los inventarios de TODOS los administradores (cada fila con su propietario).
+  // `cards` y `boxes` contienen los inventarios ya cargados (el propio, otro
+  // administrador o todos por partes), cada fila con su propietario.
   const meOwner = role === 'admin' ? me?.owner || '' : '';
   const isMine = (c) => !!meOwner && c.owner === meOwner;
   // Inventario que se ve: el elegido; por defecto, el propio (administrador) o el unido (invitado)
@@ -413,7 +492,11 @@ export default function Home() {
   }
 
   function changeView(v) {
-    setView(v); setBoxFilter(''); setSelected({}); setPage(1);
+    setView(v); viewRef.current = v;
+    setBoxFilter(''); setSelected({}); setPage(1);
+    // "Todos" se arma por partes; un dueño se pide solo si todavía no está.
+    if (v === 'all') loadAllOwners();
+    else if (v) loadOwner(v);
   }
   // Al empezar a buscar, la búsqueda abarca todos los inventarios: se quita el filtro de propietario
   function onSearch(e) {
@@ -422,9 +505,18 @@ export default function Home() {
     setQuery(v); setPage(1);
   }
 
+  // La pestaña Exportar necesita TODOS los inventarios para ofrecer todos los
+  // administradores y binders; se cargan al abrirla (una sola vez).
+  useEffect(() => {
+    if (tab === 'exportar' && role === 'admin') loadAllOwners();
+  }, [tab, role, loadAllOwners]);
+
   async function logout() {
     await api('/api/logout', 'POST');
     setRole(null); setMe(null); setUsers([]); setCards([]); setBoxes([]); setAutos({}); setView(null); setSelected({});
+    usersRef.current = []; meRef.current = null; viewRef.current = null;
+    loadedRef.current.clear(); etagsRef.current = {}; inflightRef.current.clear();
+    setLoadingData(false);
     // Limpia también la pestaña de pedidos
     setTab('inventario'); setPeds([]); setMyPeds([]); setPedModal(null);
   }
@@ -682,7 +774,16 @@ export default function Home() {
   }
 
   if (role === undefined) return <div className="wrap"><p className="small">Cargando…</p></div>;
-  if (!role) return <Login onLogin={async (d) => { setRole(d.role); setMe(d); await load(); }} />;
+  if (!role) return (
+    <Login
+      onLogin={async (d) => {
+        setView(null); viewRef.current = null;
+        setCards([]); setBoxes([]); setAutos({}); setSelected({});
+        loadedRef.current.clear(); etagsRef.current = {};
+        setRole(d.role); setMe(d); await load();
+      }}
+    />
+  );
 
   const isAdmin = role === 'admin';
   const ownerName = (o) => users.find((u) => u.owner === o)?.name || o;
@@ -890,9 +991,16 @@ export default function Home() {
         </div>
 
         {filtered.length === 0 ? (
-          <div className="empty">{scoped.length === 0 ? 'Este inventario aún no tiene cartas.' : 'Ninguna carta coincide con la búsqueda.'}</div>
+          <div className="empty">
+            {loadingData
+              ? 'Cargando inventario…'
+              : scoped.length === 0
+                ? 'Este inventario aún no tiene cartas.'
+                : 'Ninguna carta coincide con la búsqueda.'}
+          </div>
         ) : (
           <>
+          {loadingData && <div className="msg">Cargando el resto de los inventarios…</div>}
           {isAdmin && mode === 'table' && selectedIds.length > 0 && (
             <div className="bulkbar">
               <span><b>{selectedIds.length}</b> {selectedIds.length === 1 ? 'seleccionada' : 'seleccionadas'}</span>
@@ -1035,7 +1143,7 @@ export default function Home() {
             <div className="panel">
               <h2>Cartas que te pidieron</h2>
               <p className="small" style={{ marginTop: 0 }}>
-                <b>Aceptar</b> quita las copias pedidas de tus binders y borra el pedido; <b>Rechazar</b> borra la solicitud.
+                La columna Binder(s) mira TU inventario: si ya tienes la carta se ve en qué binder está; si no, "—". <b>Aceptar</b> quita las copias pedidas de tus binders (las filas que quedan en 0 se eliminan solas) y borra el pedido; <b>Rechazar</b> solo lo borra.
               </p>
               {peds.length === 0 ? (
                 <div className="empty">Nadie te ha pedido cartas todavía.</div>
@@ -1099,7 +1207,7 @@ export default function Home() {
             <div className="panel">
               <h2>Historial de cartas entregadas</h2>
               <p className="small" style={{ marginTop: 0 }}>
-                Las cartas que te pidieron y aceptaste, se guardan las últimas 300.
+                Las cartas que te pidieron y aceptaste, con quién las pidió. Quedan solo el nombre de la carta y quién la pidió (sin copias ni fechas), y se guardan las últimas 300.
               </p>
               {hist.length === 0 ? (
                 <div className="empty">Todavía no aceptaste ningún pedido.</div>
@@ -1140,7 +1248,7 @@ export default function Home() {
       {/* Pestaña Exportar: solo administradores. Elige administradores y binders y descarga un CSV. */}
       {isAdmin && (
         <div className={tab === 'exportar' ? 'pestana' : 'pestana oculta'}>
-          <ExportPanel cards={cards} users={users} boxes={boxes} />
+          <ExportPanel cards={cards} users={users} boxes={boxes} loading={loadingData} />
         </div>
       )}
 
