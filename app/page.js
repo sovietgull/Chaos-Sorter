@@ -131,6 +131,11 @@ export default function Home() {
   const [boxes, setBoxes] = useState([]);
   const [autos, setAutos] = useState({}); // dueño -> binder que se usa si no se indica ninguno
   const [query, setQuery] = useState('');
+  // Tags de Scryfall/Tagger ya resueltos: 'oracle:ramp' -> { ids, names, total, truncated }.
+  // Los errores van aparte para poder reintentar al cambiar la consulta.
+  const [tagData, setTagData] = useState({});
+  const [tagErrors, setTagErrors] = useState({});
+  const [tagCargando, setTagCargando] = useState(false);
   const [boxFilter, setBoxFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -412,8 +417,57 @@ export default function Home() {
   const importBinderOk = !importBinder.trim() || BINDER_RE.test(importBinder.trim());
 
   // La búsqueda acepta la sintaxis de Scryfall (c:, cmc:, t:…) además del texto de siempre.
-  // Si la consulta está mal formada se usa la búsqueda de texto de siempre y se avisa.
-  const search = useMemo(() => parseSearch(query), [query]);
+  // Los tags (otag:, function:, tag:, art:…) se resuelven contra Scryfall y se
+  // cruzan con las cartas ya cargadas; si la consulta está mal formada se avisa.
+  const search = useMemo(() => parseSearch(query, tagData), [query, tagData]);
+  const tagTerms = search.ok ? search.tagTerms || [] : [];
+  const tagErrVisibles = tagTerms
+    .map((t) => [t, tagErrors[`${t.kind}:${t.slug}`]])
+    .filter(([, error]) => !!error);
+  const tagTruncado = tagTerms.some((t) => tagData[`${t.kind}:${t.slug}`]?.truncated);
+
+  // Pide a /api/tags los tags que falten. Espera 500 ms para no consultar cada
+  // letra mientras se escribe el nombre del tag. El servidor cachea 24 h.
+  useEffect(() => {
+    if (!search.ok) { setTagCargando(false); return; }
+    const terms = search.tagTerms || [];
+    const faltan = terms.filter((t) => !tagData[`${t.kind}:${t.slug}`]);
+    if (!faltan.length) { setTagCargando(false); return; }
+    let cancelado = false;
+    const timer = setTimeout(async () => {
+      const nuevos = {};
+      const errores = {};
+      await Promise.all(faltan.map(async (t) => {
+        const key = `${t.kind}:${t.slug}`;
+        try {
+          const r = await api(`/api/tags?kind=${encodeURIComponent(t.kind)}&slug=${encodeURIComponent(t.slug)}`);
+          if (r.ok && r.data) {
+            nuevos[key] = {
+              ids: new Set((r.data.ids || []).map((x) => String(x).toLowerCase())),
+              names: new Set(r.data.names || []),
+              total: Number(r.data.total) || 0,
+              truncated: !!r.data.truncated,
+            };
+          } else {
+            errores[key] = r.data?.error || 'No se pudo consultar el tag.';
+          }
+        } catch {
+          errores[key] = 'No se pudo consultar el tag.';
+        }
+      }));
+      if (cancelado) return;
+      if (Object.keys(nuevos).length) setTagData((prev) => ({ ...prev, ...nuevos }));
+      setTagErrors((prev) => {
+        const next = { ...prev };
+        for (const k of Object.keys(nuevos)) delete next[k];
+        for (const [k, v] of Object.entries(errores)) next[k] = v;
+        return next;
+      });
+      setTagCargando(false);
+    }, 500);
+    setTagCargando(true);
+    return () => { cancelado = true; clearTimeout(timer); };
+  }, [search, tagData]);
 
   // El filtro de binder tiene la forma "dueño|AA-001" (los códigos pueden repetirse entre administradores)
   const filtered = useMemo(() => {
@@ -517,6 +571,7 @@ export default function Home() {
     usersRef.current = []; meRef.current = null; viewRef.current = null;
     loadedRef.current.clear(); etagsRef.current = {}; inflightRef.current.clear();
     setLoadingData(false);
+    setTagData({}); setTagErrors({}); setTagCargando(false);
     // Limpia también la pestaña de pedidos
     setTab('inventario'); setPeds([]); setMyPeds([]); setPedModal(null);
   }
@@ -952,19 +1007,34 @@ export default function Home() {
         <div className="row" style={{ marginBottom: 12 }}>
           <div className="grow">
             <input
-              placeholder="Buscar por carta, set o sintaxis de Scryfall (c:u, cmc>=3, t:instant)…"
+              placeholder="Buscar por carta, set o sintaxis de Scryfall (c:u, t:instant, otag:ramp)…"
               value={query}
               onChange={onSearch}
-              title={'Sintaxis de Scryfall: c: (colores), id: (identidad), cmc: o mv: (coste convertido), mana:, t: (tipo), s:/set:, r: (rareza), f:/foil: e is: (foil, nonfoil, etched), number:, price:; -niega, ( ) agrupa, or combina y el espacio hace de "y".'}
+              title={'Sintaxis de Scryfall: c: (colores), id: (identidad), cmc: o mv: (coste convertido), mana:, t: (tipo), s:/set:, r: (rareza), f:/foil: e is: (foil, nonfoil, etched), number:, price:, tags: otag:/oracletag:/function:/tag: (Oracle de Tagger) y art:/atag:/arttag: (arte); -niega, ( ) agrupa, or combina y el espacio hace de "y".'}
             />
             {search.ok && search.unknown.length > 0 && (
               <div className="small" style={{ color: '#8a5200' }}>
-                Filtro no reconocido: {search.unknown.join(', ')} (se ignora; se admiten c:, id:, cmc:/mv:, mana:, t:, s:/set:, r:, f:/foil:, is:, number: y price:).
+                Filtro no reconocido: {search.unknown.join(', ')} (se ignora; se admiten c:, id:, cmc:/mv:, mana:, t:, s:/set:, r:, f:/foil:, is:, number:, price:, otag:/function:/tag: y art:/atag:).
               </div>
             )}
             {!search.ok && (
               <div className="small" style={{ color: '#a40000' }}>
                 Consulta inválida ({search.error}); se usa la búsqueda de texto de siempre.
+              </div>
+            )}
+            {search.ok && tagCargando && (
+              <div className="small" style={{ color: '#555' }}>
+                Buscando tag en Scryfall… (la primera vez puede tardar unos segundos).
+              </div>
+            )}
+            {search.ok && tagErrVisibles.map(([t, error]) => (
+              <div key={`${t.kind}:${t.slug}`} className="small" style={{ color: '#a40000' }}>
+                Tag {t.kind === 'oracle' ? 'Oracle' : 'de arte'} «{t.slug}»: {error}
+              </div>
+            ))}
+            {search.ok && tagTruncado && (
+              <div className="small" style={{ color: '#8a5200' }}>
+                El tag tiene más resultados de los que se consultaron; la lista puede estar incompleta.
               </div>
             )}
           </div>
@@ -994,9 +1064,11 @@ export default function Home() {
           <div className="empty">
             {loadingData
               ? 'Cargando inventario…'
-              : scoped.length === 0
-                ? 'Este inventario aún no tiene cartas.'
-                : 'Ninguna carta coincide con la búsqueda.'}
+              : tagCargando
+                ? 'Buscando tag en Scryfall…'
+                : scoped.length === 0
+                  ? 'Este inventario aún no tiene cartas.'
+                  : 'Ninguna carta coincide con la búsqueda.'}
           </div>
         ) : (
           <>

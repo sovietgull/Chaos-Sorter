@@ -13,7 +13,11 @@ export const maxDuration = 60;
 const bad = (error, status = 400) => NextResponse.json({ error }, { status });
 
 const sinDatos = (c) =>
-  typeof c.hasBack !== 'boolean' || typeof c.type !== 'string' || !Array.isArray(c.colors);
+  typeof c.hasBack !== 'boolean' ||
+  typeof c.type !== 'string' ||
+  !Array.isArray(c.colors) ||
+  typeof c.oracleId !== 'string' ||
+  !Array.isArray(c.illustrationIds);
 
 export async function POST() {
   const s = await getSession();
@@ -43,7 +47,7 @@ export async function POST() {
       const p = pending[i];
       const fields = {};
       // Solo se copian los datos que la consulta trajo (los campos que faltan quedan pendientes)
-      for (const f of ['hasBack', 'type', 'colors', 'colorIdentity', 'cmc', 'manaCost']) {
+      for (const f of ['hasBack', 'type', 'colors', 'colorIdentity', 'cmc', 'manaCost', 'oracleId', 'illustrationIds']) {
         if (r[f] !== undefined) fields[f] = r[f];
       }
       if (r.scryfallId && !p.item.scryfallId) fields.scryfallId = r.scryfallId;
