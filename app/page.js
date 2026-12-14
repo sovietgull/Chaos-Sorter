@@ -416,9 +416,10 @@ export default function Home() {
 
   const importBinderOk = !importBinder.trim() || BINDER_RE.test(importBinder.trim());
 
-  // La búsqueda acepta la sintaxis de Scryfall (c:, cmc:, t:…) además del texto de siempre.
-  // Los tags (otag:, function:, tag:, art:…) se resuelven contra Scryfall y se
-  // cruzan con las cartas ya cargadas; si la consulta está mal formada se avisa.
+  // La búsqueda acepta la sintaxis de Scryfall (c:, cmc:, t:, f:/format:, is:…) además del
+  // texto de siempre. Los tags (otag:, function:, tag:, art:…) y los filtros que no se
+  // pueden calcular con los datos guardados (is:commander, cube:…) se resuelven contra
+  // Scryfall y se cruzan con las cartas ya cargadas; si la consulta está mal formada se avisa.
   const search = useMemo(() => parseSearch(query, tagData), [query, tagData]);
   const tagTerms = search.ok ? search.tagTerms || [] : [];
   const tagErrVisibles = tagTerms
@@ -443,16 +444,17 @@ export default function Home() {
           const r = await api(`/api/tags?kind=${encodeURIComponent(t.kind)}&slug=${encodeURIComponent(t.slug)}`);
           if (r.ok && r.data) {
             nuevos[key] = {
+              mode: r.data.mode,
               ids: new Set((r.data.ids || []).map((x) => String(x).toLowerCase())),
               names: new Set(r.data.names || []),
               total: Number(r.data.total) || 0,
               truncated: !!r.data.truncated,
             };
           } else {
-            errores[key] = r.data?.error || 'No se pudo consultar el tag.';
+            errores[key] = r.data?.error || 'No se pudo consultar el filtro.';
           }
         } catch {
-          errores[key] = 'No se pudo consultar el tag.';
+          errores[key] = 'No se pudo consultar el filtro.';
         }
       }));
       if (cancelado) return;
@@ -1007,14 +1009,14 @@ export default function Home() {
         <div className="row" style={{ marginBottom: 12 }}>
           <div className="grow">
             <input
-              placeholder="Buscar por carta, set o sintaxis de Scryfall (c:u, t:instant, otag:ramp)…"
+              placeholder="Buscar por carta, set o sintaxis de Scryfall (c:u, is:commander, commander:legal, otag:ramp)…"
               value={query}
               onChange={onSearch}
-              title={'Sintaxis de Scryfall: c: (colores), id: (identidad), cmc: o mv: (coste convertido), mana:, t: (tipo), s:/set:, r: (rareza), f:/foil: e is: (foil, nonfoil, etched), number:, price:, tags: otag:/oracletag:/function:/tag: (Oracle de Tagger) y art:/atag:/arttag: (arte); -niega, ( ) agrupa, or combina y el espacio hace de "y".'}
+              title={'Sintaxis de Scryfall: c: (colores), id: (identidad), cmc: o mv: (coste convertido), mana:, t: (tipo), s:/set:, r: (rareza), f:/format:/legal: y <formato>:legal (p. ej. f:commander, commander:legal), banned:, restricted:, is: (is:reprint, is:commander, is:foil, is:nonfoil, is:etched…), foil:, number:, price:, o:, a:, kw:, pow:, tou:, year:, border:, frame:, game:, tags: otag:/oracletag:/function:/tag: (Oracle de Tagger) y art:/atag:/arttag: (arte); -niega, not: invierte is:, ( ) agrupa, or combina y el espacio hace de "y".'}
             />
             {search.ok && search.unknown.length > 0 && (
               <div className="small" style={{ color: '#8a5200' }}>
-                Filtro no reconocido: {search.unknown.join(', ')} (se ignora; se admiten c:, id:, cmc:/mv:, mana:, t:, s:/set:, r:, f:/foil:, is:, number:, price:, otag:/function:/tag: y art:/atag:).
+                Filtro no reconocido: {search.unknown.join(', ')} (se ignora; se admiten c:, id:, cmc:/mv:, mana:, t:, s:/set:, r:, f:/foil:, format:/legal:/banned:/restricted:, commander:legal y otros formatos como clave, is:, not:, o:, ft:, a:, kw:, pow:/tou:/loy:, year:, border:, frame:, game:, wm:, stamp:, number:, price:, otag:/function:/tag: y art:/atag:).
               </div>
             )}
             {!search.ok && (
@@ -1024,17 +1026,21 @@ export default function Home() {
             )}
             {search.ok && tagCargando && (
               <div className="small" style={{ color: '#555' }}>
-                Buscando tag en Scryfall… (la primera vez puede tardar unos segundos).
+                Buscando en Scryfall… (la primera vez puede tardar unos segundos).
               </div>
             )}
             {search.ok && tagErrVisibles.map(([t, error]) => (
               <div key={`${t.kind}:${t.slug}`} className="small" style={{ color: '#a40000' }}>
-                Tag {t.kind === 'oracle' ? 'Oracle' : 'de arte'} «{t.slug}»: {error}
+                {t.kind === 'is'
+                  ? `Filtro is:${t.slug}`
+                  : t.kind === 'scry'
+                    ? `Filtro «${t.slug}»`
+                    : `Tag ${t.kind === 'oracle' ? 'Oracle' : 'de arte'} «${t.slug}»`}: {error}
               </div>
             ))}
             {search.ok && tagTruncado && (
               <div className="small" style={{ color: '#8a5200' }}>
-                El tag tiene más resultados de los que se consultaron; la lista puede estar incompleta.
+                La consulta tiene más resultados de los que se consultaron; la lista puede estar incompleta.
               </div>
             )}
           </div>

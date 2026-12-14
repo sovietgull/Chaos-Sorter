@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { listAll, patchCards } from '@/lib/db';
 import { listUsers } from '@/lib/users';
-import { lookupBackFlags, BUDGET_MS } from '@/lib/scryfall';
+import { lookupBackFlags, BUDGET_MS, CAMPOS_SCRYFALL, tieneDatosScryfall } from '@/lib/scryfall';
 
 // Rellena los datos de Scryfall (hasBack, tipo, colores, identidad, cmc y coste de maná, y el
 // Scryfall ID si faltaba) en las cartas ya guardadas que aún no los tienen. Cada llamada
@@ -12,12 +12,7 @@ export const maxDuration = 60;
 
 const bad = (error, status = 400) => NextResponse.json({ error }, { status });
 
-const sinDatos = (c) =>
-  typeof c.hasBack !== 'boolean' ||
-  typeof c.type !== 'string' ||
-  !Array.isArray(c.colors) ||
-  typeof c.oracleId !== 'string' ||
-  !Array.isArray(c.illustrationIds);
+const sinDatos = (c) => !tieneDatosScryfall(c);
 
 export async function POST() {
   const s = await getSession();
@@ -47,7 +42,7 @@ export async function POST() {
       const p = pending[i];
       const fields = {};
       // Solo se copian los datos que la consulta trajo (los campos que faltan quedan pendientes)
-      for (const f of ['hasBack', 'type', 'colors', 'colorIdentity', 'cmc', 'manaCost', 'oracleId', 'illustrationIds']) {
+      for (const f of CAMPOS_SCRYFALL) {
         if (r[f] !== undefined) fields[f] = r[f];
       }
       if (r.scryfallId && !p.item.scryfallId) fields.scryfallId = r.scryfallId;

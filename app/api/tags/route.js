@@ -1,7 +1,7 @@
-// /api/tags — GET ?kind=oracle|art&slug=<tag>: resuelve un tag de Scryfall/Tagger
-// para la búsqueda del inventario. Cualquier sesión (administrador o invitado)
-// puede buscar; el resultado se cachea 24 h en Redis y se respeta el límite de
-// Scryfall (2 peticiones por segundo).
+// /api/tags — GET ?kind=oracle|art|is|scry&slug=<valor>: resuelve un tag de
+// Scryfall/Tagger, un is:<valor> no local o una clave de Scryfall no local para la
+// búsqueda del inventario. Cualquier sesión (administrador o invitado) puede buscar;
+// el resultado se cachea 24 h en Redis y se respeta el límite de Scryfall (2 por segundo).
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { buscarTag } from '@/lib/tags';
